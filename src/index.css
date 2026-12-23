@@ -1,0 +1,243 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --studio-accent: #d97706;
+  --studio-accent-ring: #f59e0b;
+  --studio-accent-contrast: #09090b;
+  --studio-bg: #09090b;
+  --studio-surface: #0d0d11;
+  --studio-panel: #101014;
+  --studio-card: #111116;
+  --studio-text: #f4f4f5;
+  --studio-slider-track: #27272a;
+}
+
+/* Complete Light Mode token overrides — keeps visualizer canvas dark & cinematic while brightening studio UI */
+html[data-theme="light"] {
+  --studio-bg: #f1f2f5;
+  --studio-surface: #ffffff;
+  --studio-panel: #fafafa;
+  --studio-card: #ffffff;
+  --studio-text: #18181b;
+  --studio-slider-track: #d4d4d8;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    background-color: var(--studio-bg);
+    color: var(--studio-text);
+    font-family: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+    transition: background-color 0.2s ease, color 0.2s ease;
+  }
+
+  button,
+  input,
+  select,
+  textarea {
+    font-family: inherit;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Light Mode surface, border & text adaptations */
+html[data-theme="light"] .bg-\[\#09090b\] {
+  background-color: #f1f2f5 !important;
+}
+html[data-theme="light"] .bg-\[\#09090b\]\/96 {
+  background-color: rgba(241, 242, 245, 0.96) !important;
+}
+html[data-theme="light"] .bg-\[\#0d0d11\] {
+  background-color: #ffffff !important;
+}
+html[data-theme="light"] .bg-\[\#101014\] {
+  background-color: #fafafa !important;
+}
+html[data-theme="light"] .bg-\[\#111116\] {
+  background-color: #ffffff !important;
+}
+html[data-theme="light"] .bg-zinc-950,
+html[data-theme="light"] .bg-zinc-950\/40,
+html[data-theme="light"] .bg-zinc-950\/50,
+html[data-theme="light"] .bg-zinc-950\/60,
+html[data-theme="light"] .bg-zinc-950\/70,
+html[data-theme="light"] .bg-zinc-950\/80 {
+  background-color: #f4f4f6 !important;
+}
+html[data-theme="light"] .bg-zinc-900,
+html[data-theme="light"] .bg-zinc-900\/40,
+html[data-theme="light"] .bg-zinc-900\/50,
+html[data-theme="light"] .bg-zinc-900\/70,
+html[data-theme="light"] .bg-zinc-900\/95 {
+  background-color: #ffffff !important;
+}
+html[data-theme="light"] .bg-zinc-800 {
+  background-color: #e4e4e7 !important;
+}
+html[data-theme="light"] .border-zinc-800,
+html[data-theme="light"] .border-zinc-800\/70,
+html[data-theme="light"] .border-zinc-800\/80,
+html[data-theme="light"] .border-zinc-800\/90,
+html[data-theme="light"] .border-zinc-700,
+html[data-theme="light"] .border-zinc-700\/80 {
+  border-color: #d4d4d8 !important;
+}
+html[data-theme="light"] .text-zinc-100 {
+  color: #18181b !important;
+}
+html[data-theme="light"] .text-zinc-200 {
+  color: #27272a !important;
+}
+html[data-theme="light"] .text-zinc-300 {
+  color: #3f3f46 !important;
+}
+html[data-theme="light"] .text-zinc-400 {
+  color: #52525b !important;
+}
+html[data-theme="light"] .text-zinc-500 {
+  color: #71717a !important;
+}
+html[data-theme="light"] .hover\:bg-zinc-800:hover,
+html[data-theme="light"] .hover\:bg-zinc-900:hover,
+html[data-theme="light"] .hover\:bg-zinc-900\/40:hover {
+  background-color: #ececef !important;
+}
+html[data-theme="light"] .hover\:text-zinc-100:hover,
+html[data-theme="light"] .hover\:text-zinc-200:hover {
+  color: #09090b !important;
+}
+html[data-theme="light"] .bg-black\/75 {
+  background-color: rgba(15, 23, 42, 0.45) !important;
+}
+html[data-theme="light"] .studio-canvas-stage {
+  background-color: #e6e7ec !important;
+}
+html[data-theme="light"] .studio-canvas-frame {
+  background-color: #09090b !important;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.18) !important;
+}
+html[data-theme="light"] .studio-canvas-overlay,
+html[data-theme="light"] .studio-canvas-overlay * {
+  color: #f4f4f5 !important;
+}
+html[data-theme="light"] .studio-canvas-overlay .text-zinc-400 {
+  color: #d4d4d8 !important;
+}
+html[data-theme="light"] .bg-emerald-500\/10 .text-emerald-200 {
+  color: #065f46 !important;
+}
+html[data-theme="light"] .bg-red-500\/10 .text-red-200 {
+  color: #991b1b !important;
+}
+
+/* Ensure solid accent buttons use readable contrast text for each of the 14 themes */
+.bg-amber-600 {
+  color: var(--studio-accent-contrast) !important;
+}
+
+/* Keep checkbox/accent colors tied to selected theme accent */
+.accent-amber-500 {
+  accent-color: var(--studio-accent) !important;
+}
+
+.font-display-serif {
+  font-family: "Playfair Display", Georgia, serif;
+}
+
+.font-cinzel {
+  font-family: "Cinzel", Georgia, serif;
+}
+
+.font-handwritten {
+  font-family: "Caveat", cursive;
+}
+
+.font-bold-display {
+  font-family: "Oswald", sans-serif;
+}
+
+.font-mono-num {
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Custom studio range fader */
+input[type="range"].studio-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--studio-slider-track);
+  outline: none;
+  cursor: pointer;
+}
+
+input[type="range"].studio-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  background: #f4f4f5;
+  border: 2px solid var(--studio-accent);
+  cursor: pointer;
+  transition: transform 0.15s cubic-bezier(0.16, 1, 0.3, 1), background-color 0.15s ease;
+}
+
+input[type="range"].studio-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.15);
+  background: #ffffff;
+}
+
+input[type="range"].studio-slider::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  background: #f4f4f5;
+  border: 2px solid var(--studio-accent);
+  cursor: pointer;
+  transition: transform 0.15s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+input[type="range"].studio-slider:focus-visible {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--studio-accent) 55%, transparent);
+}
+
+/* Subtle scrollbar for control sidebar */
+.studio-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.studio-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.studio-scroll::-webkit-scrollbar-thumb {
+  background: #27272a;
+  border-radius: 999px;
+}
+
+html[data-theme="light"] .studio-scroll::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+}
+
+.studio-scroll::-webkit-scrollbar-thumb:hover {
+  background: #3f3f46;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

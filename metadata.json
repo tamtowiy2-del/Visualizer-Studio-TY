@@ -1,0 +1,6 @@
+{
+  "name": "TY Visualizer Studio",
+  "description": "Pro Audio & Video Visualizer Studio dengan pemrosesan Web Audio API real-time, Canvas visualizer sinematik, sinkronisasi lirik AI, dan ekspor video WebM langsung di browser.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

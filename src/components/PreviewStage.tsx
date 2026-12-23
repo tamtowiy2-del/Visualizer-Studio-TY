@@ -1,0 +1,286 @@
+import { type DragEvent, type RefObject, useState } from "react";
+import {
+  Camera,
+  Music2,
+  Pause,
+  Play,
+  SkipBack,
+  SkipForward,
+  Upload,
+  Volume2,
+  VolumeX,
+} from "lucide-react";
+import type { AspectRatio } from "../types/studio";
+import { formatTime } from "../utils/lrc";
+
+interface PreviewStageProps {
+  canvasRef: RefObject<HTMLCanvasElement | null>;
+  aspectRatio: AspectRatio;
+  resolutionLabel: string;
+  fpsDisplay: number;
+  audioName: string;
+  hasAudio: boolean;
+  isPlaying: boolean;
+  currentTime: number;
+  duration: number;
+  volume: number;
+  isMuted: boolean;
+  playbackRate: number;
+  onTogglePlay: () => void;
+  onSkip: (deltaSeconds: number) => void;
+  onSeek: (timeSeconds: number) => void;
+  onVolumeChange: (val: number) => void;
+  onToggleMute: () => void;
+  onPlaybackRateChange: (rate: number) => void;
+  onSnapshot: () => void;
+  onDropAudio: (file: File) => void;
+}
+
+export function PreviewStage({
+  canvasRef,
+  aspectRatio,
+  resolutionLabel,
+  fpsDisplay,
+  audioName,
+  hasAudio,
+  isPlaying,
+  currentTime,
+  duration,
+  volume,
+  isMuted,
+  playbackRate,
+  onTogglePlay,
+  onSkip,
+  onSeek,
+  onVolumeChange,
+  onToggleMute,
+  onPlaybackRateChange,
+  onSnapshot,
+  onDropAudio,
+}: PreviewStageProps) {
+  const [isDragging, setIsDragging] = useState(false);
+
+  const handleDragOver = (e: DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    if (!isDragging) setIsDragging(true);
+  };
+
+  const handleDragLeave = (e: DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    if (e.currentTarget.contains(e.relatedTarget as Node)) return;
+    setIsDragging(false);
+  };
+
+  const handleDrop = (e: DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setIsDragging(false);
+    const file = Array.from(e.dataTransfer.files).find((f) =>
+      f.type.startsWith("audio/") || /\.(mp3|wav|m4a|ogg|webm|flac)$/i.test(f.name)
+    );
+    if (file) {
+      onDropAudio(file);
+    }
+  };
+
+  const aspectClass =
+    aspectRatio === "9:16"
+      ? "aspect-[9/16] max-h-[calc(100vh-230px)] w-auto"
+      : aspectRatio === "1:1"
+        ? "aspect-square max-h-[calc(100vh-230px)] w-auto"
+        : "aspect-[16/9] w-full max-w-[1120px]";
+
+  return (
+    <main
+      className="flex min-h-[420px] flex-1 flex-col bg-[#09090b] lg:min-h-0"
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDrop}
+    >
+      {/* Subtle info strip above canvas (clean unboxed text metadata) */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-900 px-4 py-2 text-xs text-zinc-400">
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="truncate font-medium text-zinc-200">
+            {hasAudio ? audioName : "Belum ada file audio dimuat"}
+          </span>
+        </div>
+
+        <div className="flex items-center gap-2 font-mono-num text-[11px] text-zinc-400">
+          <span>{resolutionLabel}</span>
+          <span aria-hidden="true" className="text-zinc-600">·</span>
+          <span>{fpsDisplay} FPS</span>
+          <span aria-hidden="true" className="text-zinc-600">·</span>
+          <button
+            type="button"
+            title="Simpan frame saat ini sebagai gambar PNG"
+            onClick={onSnapshot}
+            className="inline-flex items-center gap-1 text-zinc-400 transition-colors hover:text-amber-300"
+          >
+            <Camera className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Snapshot</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Center Canvas Preview Frame */}
+      <div className="studio-canvas-stage relative flex flex-1 items-center justify-center overflow-hidden p-4 sm:p-6">
+        <div
+          className={`studio-canvas-frame relative mx-auto flex items-center justify-center overflow-hidden rounded-lg border border-zinc-800/90 bg-black shadow-2xl shadow-black/70 ${aspectClass}`}
+        >
+          <canvas
+            ref={canvasRef}
+            data-testid="visualizer-canvas"
+            className="block h-full w-full"
+          />
+
+          {!hasAudio && !isDragging && (
+            <div className="studio-canvas-overlay pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 bg-zinc-950/35 p-4 text-center">
+              <div className="flex h-11 w-11 items-center justify-center rounded-full border border-amber-500/40 bg-zinc-950/80 text-amber-400 backdrop-blur-sm">
+                <Music2 className="h-5 w-5" />
+              </div>
+              <p className="text-sm font-medium text-zinc-100 drop-shadow">
+                Tarik & lepaskan file audio atau klik Import Audio
+              </p>
+              <p className="text-[11px] text-zinc-400 drop-shadow">
+                Mendukung MP3, WAV, M4A, OGG, FLAC & WebM
+              </p>
+            </div>
+          )}
+
+          {isDragging && (
+            <div className="studio-canvas-overlay pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 bg-zinc-950/85 backdrop-blur-sm">
+              <Upload className="h-8 w-8 text-amber-400" />
+              <p className="text-sm font-medium text-zinc-100">
+                Lepaskan file audio di sini
+              </p>
+              <p className="text-xs text-zinc-400">MP3, WAV, M4A, OGG, WebM</p>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Playback Transport Bar */}
+      <div className="border-t border-zinc-800/80 bg-[#0d0d11] px-4 py-3 sm:px-5">
+        <div className="mx-auto flex max-w-4xl flex-col gap-2.5">
+          {/* Timeline Scrubber */}
+          <div className="flex items-center gap-3">
+            <span
+              data-testid="time-current"
+              className="w-11 shrink-0 text-right font-mono-num text-[11px] text-zinc-300"
+            >
+              {formatTime(currentTime)}
+            </span>
+            <input
+              type="range"
+              disabled={!hasAudio}
+              aria-label="Posisi waktu lagu"
+              min={0}
+              max={Math.max(1, duration)}
+              step={0.1}
+              value={Math.min(currentTime, Math.max(1, duration))}
+              onChange={(e) => onSeek(Number(e.target.value))}
+              className="studio-slider flex-1 disabled:opacity-40"
+            />
+            <span
+              data-testid="time-duration"
+              className="w-11 shrink-0 font-mono-num text-[11px] text-zinc-500"
+            >
+              {formatTime(duration)}
+            </span>
+          </div>
+
+          {/* Buttons Row */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                disabled={!hasAudio}
+                aria-label="Mundur 10 detik"
+                onClick={() => onSkip(-10)}
+                className="flex h-8 w-8 items-center justify-center rounded-md text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-100 disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+              >
+                <SkipBack className="h-4 w-4" />
+              </button>
+
+              <button
+                type="button"
+                disabled={!hasAudio}
+                aria-label={isPlaying ? "Jeda pemutaran" : "Mulai pemutaran"}
+                onClick={onTogglePlay}
+                className="inline-flex h-9 items-center gap-1.5 rounded-md bg-zinc-100 px-4 text-xs font-semibold text-zinc-950 transition-colors hover:bg-amber-200 disabled:cursor-not-allowed disabled:opacity-45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+              >
+                {isPlaying ? (
+                  <>
+                    <Pause className="h-3.5 w-3.5 fill-current" />
+                    <span>Pause</span>
+                  </>
+                ) : (
+                  <>
+                    <Play className="h-3.5 w-3.5 fill-current" />
+                    <span>Play</span>
+                  </>
+                )}
+              </button>
+
+              <button
+                type="button"
+                disabled={!hasAudio}
+                aria-label="Maju 10 detik"
+                onClick={() => onSkip(10)}
+                className="flex h-8 w-8 items-center justify-center rounded-md text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-100 disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+              >
+                <SkipForward className="h-4 w-4" />
+              </button>
+            </div>
+
+            {/* Speed & Volume Control */}
+            <div className="flex items-center gap-3">
+              <label className="flex items-center gap-1.5 text-[11px] text-zinc-400">
+                <span className="hidden sm:inline">Kecepatan</span>
+                <select
+                  aria-label="Kecepatan pemutaran"
+                  value={playbackRate}
+                  onChange={(e) => onPlaybackRateChange(Number(e.target.value))}
+                  className="h-7 rounded border border-zinc-800 bg-zinc-950 px-1.5 font-mono-num text-[11px] text-zinc-200 focus:border-amber-500 focus:outline-none"
+                >
+                  <option value={0.5}>0.5×</option>
+                  <option value={0.75}>0.75×</option>
+                  <option value={1}>1.0×</option>
+                  <option value={1.25}>1.25×</option>
+                  <option value={1.5}>1.5×</option>
+                </select>
+              </label>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  aria-label={isMuted ? "Nyalakan suara" : "Bisukan suara"}
+                  onClick={onToggleMute}
+                  className="flex h-8 w-8 items-center justify-center rounded-md text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+                >
+                  {isMuted || volume === 0 ? (
+                    <VolumeX className="h-4 w-4" />
+                  ) : (
+                    <Volume2 className="h-4 w-4" />
+                  )}
+                </button>
+                <input
+                  type="range"
+                  aria-label="Volume audio"
+                  min={0}
+                  max={1.5}
+                  step={0.01}
+                  value={isMuted ? 0 : volume}
+                  onChange={(e) => onVolumeChange(Number(e.target.value))}
+                  className="studio-slider w-24"
+                />
+                <span className="w-9 font-mono-num text-[11px] text-zinc-400">
+                  {Math.round((isMuted ? 0 : volume) * 100)}%
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </main>
+  );
+}

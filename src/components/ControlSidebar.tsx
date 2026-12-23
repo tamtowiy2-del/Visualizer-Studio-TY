@@ -1,0 +1,200 @@
+import {
+  AudioWaveform,
+  Image as ImageIcon,
+  RotateCcw,
+  Sliders,
+  SlidersHorizontal,
+  Subtitles,
+  Type,
+} from "lucide-react";
+import type {
+  AudioMeterLevels,
+  LyricLine,
+  QuickPresetId,
+  SidebarTab,
+  StudioState,
+} from "../types/studio";
+import { AudioEffectsTab } from "./tabs/AudioEffectsTab";
+import { BackgroundTab } from "./tabs/BackgroundTab";
+import { LyricsTab } from "./tabs/LyricsTab";
+import { MixerEqMetronomeTab } from "./tabs/MixerEqMetronomeTab";
+import { TextLogoTab } from "./tabs/TextLogoTab";
+import { VisualTab } from "./tabs/VisualTab";
+
+interface ControlSidebarProps {
+  activeTab: SidebarTab;
+  onTabChange: (tab: SidebarTab) => void;
+  state: StudioState;
+  bgImageName: string;
+  bgVideoName: string;
+  logoName: string;
+  lyrics: LyricLine[];
+  rawLyricsText: string;
+  currentTime: number;
+  meterLevels: AudioMeterLevels;
+  hasUploadedAudio: boolean;
+  aiStatus: "idle" | "converting" | "analyzing" | "success" | "error";
+  aiMessage: string | null;
+  onUpdate: (patch: Partial<StudioState>) => void;
+  onApplyPreset: (id: QuickPresetId) => void;
+  onReset: () => void;
+  onUploadBgImage: (file: File) => void;
+  onUploadBgVideo: (file: File) => void;
+  onClearBgMedia: () => void;
+  onUploadLogo: (file: File) => void;
+  onClearLogo: () => void;
+  onRawLyricsChange: (text: string) => void;
+  onApplyRawLyrics: () => void;
+  onShiftLine: (id: string, delta: number) => void;
+  onTapSyncLine: (id: string) => void;
+  onDeleteLine: (id: string) => void;
+  onEditLineText: (id: string, nextText: string) => void;
+  onGlobalOffset: (offset: number) => void;
+  onSeekToLine: (time: number) => void;
+  onDownloadLrc: () => void;
+  onRunAiSync: (mode: "transcribe" | "guided", wordLevel: boolean) => void;
+  volume: number;
+  isMuted: boolean;
+  isMetroPlaying: boolean;
+  activeBeat: number;
+  onVolumeChange: (val: number) => void;
+  onToggleMute: () => void;
+  onToggleMetronome: () => void;
+}
+
+const TABS: Array<{ id: SidebarTab; label: string; icon: typeof SlidersHorizontal }> = [
+  { id: "visual", label: "Visual", icon: SlidersHorizontal },
+  { id: "background", label: "Background", icon: ImageIcon },
+  { id: "text", label: "Teks", icon: Type },
+  { id: "lyrics", label: "Lirik", icon: Subtitles },
+  { id: "mixer", label: "Mixer", icon: Sliders },
+  { id: "audio", label: "Reaksi", icon: AudioWaveform },
+];
+
+export function ControlSidebar(props: ControlSidebarProps) {
+  const { activeTab, onTabChange, state, onReset } = props;
+
+  return (
+    <aside className="flex w-full shrink-0 flex-col border-t border-zinc-800/80 bg-[#101014] lg:h-full lg:w-[356px] lg:border-l lg:border-t-0">
+      {/* Tab Navigation Bar */}
+      <nav
+        aria-label="Panel pengaturan visualizer"
+        className="grid grid-cols-6 border-b border-zinc-800/80 bg-[#0d0d11]"
+      >
+        {TABS.map((tab) => {
+          const Icon = tab.icon;
+          const active = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => onTabChange(tab.id)}
+              className={`flex flex-col items-center justify-center gap-1 border-b-2 px-1 py-2.5 text-[10px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-amber-500 ${
+                active
+                  ? "border-amber-500 bg-zinc-900/70 text-amber-200"
+                  : "border-transparent text-zinc-400 hover:bg-zinc-900/40 hover:text-zinc-200"
+              }`}
+            >
+              <Icon className="h-3.5 w-3.5" />
+              <span className="truncate whitespace-nowrap">{tab.label}</span>
+            </button>
+          );
+        })}
+      </nav>
+
+      {/* Scrollable Control Content */}
+      <div className="studio-scroll flex-1 overflow-y-auto p-4">
+        {activeTab === "visual" && (
+          <VisualTab
+            state={state}
+            onUpdate={props.onUpdate}
+            onApplyPreset={props.onApplyPreset}
+          />
+        )}
+
+        {activeTab === "background" && (
+          <BackgroundTab
+            state={state}
+            bgImageName={props.bgImageName}
+            bgVideoName={props.bgVideoName}
+            onUpdate={props.onUpdate}
+            onUploadImage={props.onUploadBgImage}
+            onUploadVideo={props.onUploadBgVideo}
+            onClearMedia={props.onClearBgMedia}
+          />
+        )}
+
+        {activeTab === "text" && (
+          <TextLogoTab
+            state={state}
+            logoName={props.logoName}
+            onUpdate={props.onUpdate}
+            onUploadLogo={props.onUploadLogo}
+            onClearLogo={props.onClearLogo}
+          />
+        )}
+
+        {activeTab === "lyrics" && (
+          <LyricsTab
+            state={state}
+            lyrics={props.lyrics}
+            rawLyricsText={props.rawLyricsText}
+            currentTime={props.currentTime}
+            vocalLevel={props.meterLevels.vocal}
+            hasUploadedAudio={props.hasUploadedAudio}
+            aiStatus={props.aiStatus}
+            aiMessage={props.aiMessage}
+            onUpdate={props.onUpdate}
+            onRawLyricsChange={props.onRawLyricsChange}
+            onApplyRawLyrics={props.onApplyRawLyrics}
+            onShiftLine={props.onShiftLine}
+            onTapSyncLine={props.onTapSyncLine}
+            onDeleteLine={props.onDeleteLine}
+            onEditLineText={props.onEditLineText}
+            onGlobalOffset={props.onGlobalOffset}
+            onSeekToLine={props.onSeekToLine}
+            onDownloadLrc={props.onDownloadLrc}
+            onRunAiSync={props.onRunAiSync}
+          />
+        )}
+
+        {activeTab === "mixer" && (
+          <MixerEqMetronomeTab
+            state={state}
+            meterLevels={props.meterLevels}
+            volume={props.volume}
+            isMuted={props.isMuted}
+            isMetroPlaying={props.isMetroPlaying}
+            activeBeat={props.activeBeat}
+            onVolumeChange={props.onVolumeChange}
+            onToggleMute={props.onToggleMute}
+            onToggleMetronome={props.onToggleMetronome}
+            onUpdate={props.onUpdate}
+          />
+        )}
+
+        {activeTab === "audio" && (
+          <AudioEffectsTab
+            state={state}
+            meterLevels={props.meterLevels}
+            onUpdate={props.onUpdate}
+          />
+        )}
+      </div>
+
+      {/* Footer Reset Action */}
+      <div className="border-t border-zinc-800/80 bg-[#0d0d11] px-4 py-2.5">
+        <button
+          type="button"
+          onClick={onReset}
+          className="inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-md border border-zinc-800 bg-zinc-950 text-xs font-medium text-zinc-400 transition-colors hover:border-zinc-700 hover:bg-zinc-900 hover:text-zinc-200"
+        >
+          <RotateCcw className="h-3.5 w-3.5" />
+          <span>Reset Pengaturan</span>
+        </button>
+      </div>
+    </aside>
+  );
+}

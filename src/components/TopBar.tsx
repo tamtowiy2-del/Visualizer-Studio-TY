@@ -1,0 +1,403 @@
+import { useEffect, useRef, useState } from "react";
+import {
+  Check,
+  Clock,
+  Download,
+  FileText,
+  FolderArchive,
+  FolderOpen,
+  Loader2,
+  Maximize2,
+  Minimize2,
+  Music2,
+  Plus,
+  Save,
+  Trash2,
+} from "lucide-react";
+import type { AspectRatio, ThemeAccentId, ThemeMode } from "../types/studio";
+import { formatStorageBytes, type SavedLibraryProject } from "../utils/studioStorage";
+import { ThemePopover } from "./ThemePopover";
+
+interface TopBarProps {
+  aspectRatio: AspectRatio;
+  isFullscreen: boolean;
+  themeMode: ThemeMode;
+  themeAccent: ThemeAccentId;
+  saveStatus: "idle" | "saving" | "saved" | "error";
+  lastSavedAt: number | null;
+  savedProjects: SavedLibraryProject[];
+  onAspectRatioChange: (ratio: AspectRatio) => void;
+  onImportAudio: (file: File) => void;
+  onImportLyrics: (file: File) => void;
+  onSaveProject: () => void;
+  onLoadProject: (file: File) => void;
+  onSaveNamedProject: (name: string) => Promise<void>;
+  onOpenNamedProject: (id: string) => Promise<void>;
+  onDeleteNamedProject: (id: string) => Promise<void>;
+  onClearBrowserData: () => Promise<void>;
+  onThemeModeChange: (mode: ThemeMode) => void;
+  onThemeAccentChange: (accent: ThemeAccentId) => void;
+  onToggleFullscreen: () => void;
+  onOpenExport: () => void;
+}
+
+const ASPECT_RATIOS: Array<{ id: AspectRatio; label: string; desc: string }> = [
+  { id: "16:9", label: "16:9", desc: "YouTube" },
+  { id: "9:16", label: "9:16", desc: "TikTok / Reels" },
+  { id: "1:1", label: "1:1", desc: "Feed" },
+];
+
+export function TopBar({
+  aspectRatio,
+  isFullscreen,
+  themeMode,
+  themeAccent,
+  saveStatus,
+  lastSavedAt,
+  savedProjects,
+  onAspectRatioChange,
+  onImportAudio,
+  onImportLyrics,
+  onSaveProject,
+  onLoadProject,
+  onSaveNamedProject,
+  onOpenNamedProject,
+  onDeleteNamedProject,
+  onClearBrowserData,
+  onThemeModeChange,
+  onThemeAccentChange,
+  onToggleFullscreen,
+  onOpenExport,
+}: TopBarProps) {
+  const audioInputRef = useRef<HTMLInputElement>(null);
+  const lyricsInputRef = useRef<HTMLInputElement>(null);
+  const projectInputRef = useRef<HTMLInputElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
+
+  const [libraryOpen, setLibraryOpen] = useState(false);
+  const [newProjectName, setNewProjectName] = useState("");
+  const [isSavingNamed, setIsSavingNamed] = useState(false);
+
+  useEffect(() => {
+    if (!libraryOpen) return;
+    const onDocClick = (e: MouseEvent) => {
+      if (popoverRef.current && !popoverRef.current.contains(e.target as Node)) {
+        setLibraryOpen(false);
+      }
+    };
+    window.addEventListener("mousedown", onDocClick);
+    return () => window.removeEventListener("mousedown", onDocClick);
+  }, [libraryOpen]);
+
+  const handleSaveNamedSubmit = async () => {
+    const trimmed = newProjectName.trim();
+    setIsSavingNamed(true);
+    try {
+      await onSaveNamedProject(trimmed || `Proyek ${new Date().toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" })}`);
+      setNewProjectName("");
+    } finally {
+      setIsSavingNamed(false);
+    }
+  };
+
+  return (
+    <header className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-800/80 bg-[#0d0d11] px-4 py-2.5 lg:flex-nowrap lg:px-5">
+      {/* Brand Wordmark */}
+      <div className="flex items-center gap-2.5 shrink-0">
+        <div
+          aria-hidden="true"
+          className="flex h-7 w-7 items-center justify-center rounded-md border border-amber-500/40 bg-amber-500/10 text-amber-400"
+        >
+          <span className="font-display-serif text-xs font-semibold tracking-wider">TY</span>
+        </div>
+        <div className="flex items-center gap-2">
+          <h1 className="whitespace-nowrap text-sm font-semibold tracking-wide text-zinc-100 sm:text-base">
+            TY Visualizer Studio
+          </h1>
+          <span
+            data-testid="autosave-status"
+            title={
+              lastSavedAt
+                ? `Tersimpan otomatis pukul ${new Date(lastSavedAt).toLocaleTimeString("id-ID")}`
+                : "Perubahan & file disimpan otomatis di browser"
+            }
+            className="hidden items-center gap-1 rounded border border-zinc-800 bg-zinc-900/70 px-1.5 py-0.5 text-[10px] text-zinc-400 sm:inline-flex"
+          >
+            {saveStatus === "saving" ? (
+              <>
+                <Loader2 className="h-2.5 w-2.5 animate-spin text-amber-400" />
+                <span>Menyimpan...</span>
+              </>
+            ) : saveStatus === "saved" ? (
+              <>
+                <Check className="h-2.5 w-2.5 text-emerald-400" />
+                <span className="text-emerald-300/90">Tersimpan</span>
+              </>
+            ) : (
+              <>
+                <Clock className="h-2.5 w-2.5 text-zinc-500" />
+                <span>Auto-Simpan</span>
+              </>
+            )}
+          </span>
+        </div>
+      </div>
+
+      {/* Studio Media Controls & Aspect Ratio */}
+      <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
+        <input
+          ref={audioInputRef}
+          type="file"
+          accept=".mp3,.wav,.m4a,.ogg,.webm,.flac,audio/*"
+          className="hidden"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            if (file) onImportAudio(file);
+            e.target.value = "";
+          }}
+        />
+        <input
+          ref={lyricsInputRef}
+          type="file"
+          accept=".lrc,.txt,text/plain"
+          className="hidden"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            if (file) onImportLyrics(file);
+            e.target.value = "";
+          }}
+        />
+        <input
+          ref={projectInputRef}
+          type="file"
+          accept=".json,application/json"
+          className="hidden"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            if (file) onLoadProject(file);
+            e.target.value = "";
+          }}
+        />
+
+        <button
+          type="button"
+          onClick={() => audioInputRef.current?.click()}
+          className="inline-flex h-8.5 items-center gap-1.5 whitespace-nowrap rounded-md border border-zinc-700/80 bg-zinc-900 px-3 text-xs font-medium text-zinc-200 transition-colors hover:border-zinc-500 hover:bg-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+        >
+          <Music2 className="h-3.5 w-3.5 text-amber-400" />
+          <span>Import Audio</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => lyricsInputRef.current?.click()}
+          className="inline-flex h-8.5 items-center gap-1.5 whitespace-nowrap rounded-md border border-zinc-700/80 bg-zinc-900 px-3 text-xs font-medium text-zinc-200 transition-colors hover:border-zinc-500 hover:bg-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+        >
+          <FileText className="h-3.5 w-3.5 text-zinc-400" />
+          <span>Import Lirik</span>
+        </button>
+
+        {/* Saved Projects Library Popover */}
+        <div className="relative" ref={popoverRef}>
+          <button
+            type="button"
+            aria-expanded={libraryOpen}
+            onClick={() => setLibraryOpen((o) => !o)}
+            className="inline-flex h-8.5 items-center gap-1.5 whitespace-nowrap rounded-md border border-zinc-700/80 bg-zinc-900 px-2.5 text-xs font-medium text-zinc-200 transition-colors hover:border-zinc-500 hover:bg-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+          >
+            <FolderArchive className="h-3.5 w-3.5 text-amber-400" />
+            <span>Proyek</span>
+            {savedProjects.length > 0 && (
+              <span className="rounded bg-zinc-800 px-1 font-mono-num text-[10px] text-amber-300">
+                {savedProjects.length}
+              </span>
+            )}
+          </button>
+
+          {libraryOpen && (
+            <div className="absolute right-0 top-10 z-50 w-80 rounded-xl border border-zinc-800 bg-[#121217] p-3 shadow-2xl">
+              <div className="mb-2.5 flex items-center justify-between">
+                <div>
+                  <h3 className="text-xs font-semibold text-zinc-100">Penyimpanan Proyek</h3>
+                  <p className="text-[10px] text-zinc-400">
+                    Menyimpan audio, background, logo, lirik & pengaturan
+                  </p>
+                </div>
+              </div>
+
+              {/* Save new named snapshot */}
+              <div className="mb-3 flex gap-1.5">
+                <input
+                  type="text"
+                  value={newProjectName}
+                  placeholder="Nama proyek baru..."
+                  onChange={(e) => setNewProjectName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") void handleSaveNamedSubmit();
+                  }}
+                  className="h-8 min-w-0 flex-1 rounded-md border border-zinc-800 bg-zinc-950 px-2.5 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-amber-500 focus:outline-none"
+                />
+                <button
+                  type="button"
+                  disabled={isSavingNamed}
+                  onClick={() => void handleSaveNamedSubmit()}
+                  className="inline-flex h-8 shrink-0 items-center gap-1 rounded-md bg-amber-600 px-2.5 text-xs font-semibold text-zinc-950 hover:bg-amber-500 disabled:opacity-60"
+                >
+                  {isSavingNamed ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Plus className="h-3.5 w-3.5" />
+                  )}
+                  <span>Simpan</span>
+                </button>
+              </div>
+
+              {/* Saved Browser Projects List */}
+              <div className="mb-3 max-h-48 space-y-1.5 overflow-y-auto pr-0.5">
+                {savedProjects.length === 0 ? (
+                  <p className="rounded-md border border-dashed border-zinc-800 px-3 py-4 text-center text-[11px] text-zinc-500">
+                    Belum ada proyek tersimpan. Sesi aktif Anda tetap tersimpan otomatis.
+                  </p>
+                ) : (
+                  savedProjects.map((proj) => (
+                    <div
+                      key={proj.id}
+                      className="flex items-center justify-between gap-2 rounded-lg border border-zinc-800/90 bg-zinc-950/70 px-2.5 py-2"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void onOpenNamedProject(proj.id);
+                          setLibraryOpen(false);
+                        }}
+                        className="min-w-0 flex-1 text-left"
+                      >
+                        <div className="truncate text-xs font-medium text-zinc-100 hover:text-amber-300">
+                          {proj.name}
+                        </div>
+                        <div className="mt-0.5 truncate text-[10px] text-zinc-500">
+                          {new Date(proj.updatedAt).toLocaleString("id-ID", {
+                            day: "2-digit",
+                            month: "short",
+                            hour: "2-digit",
+                            minute: "2-digit",
+                          })}{" "}
+                          · {formatStorageBytes(proj.totalBytes)}
+                          {proj.hasAudio ? " · Audio" : ""}
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Hapus proyek ${proj.name}`}
+                        onClick={() => void onDeleteNamedProject(proj.id)}
+                        className="rounded p-1 text-zinc-500 hover:bg-zinc-800 hover:text-red-400"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  ))
+                )}
+              </div>
+
+              {/* JSON export/import & clear browser storage */}
+              <div className="grid grid-cols-2 gap-1.5 border-t border-zinc-800/80 pt-2.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onSaveProject();
+                    setLibraryOpen(false);
+                  }}
+                  className="inline-flex h-7.5 items-center justify-center gap-1 rounded border border-zinc-700 bg-zinc-900 px-2 text-[11px] text-zinc-200 hover:bg-zinc-800"
+                >
+                  <Save className="h-3 w-3" />
+                  <span>Ekspor .JSON</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    projectInputRef.current?.click();
+                    setLibraryOpen(false);
+                  }}
+                  className="inline-flex h-7.5 items-center justify-center gap-1 rounded border border-zinc-700 bg-zinc-900 px-2 text-[11px] text-zinc-200 hover:bg-zinc-800"
+                >
+                  <FolderOpen className="h-3 w-3" />
+                  <span>Impor .JSON</span>
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  void onClearBrowserData();
+                  setLibraryOpen(false);
+                }}
+                className="mt-2 w-full rounded border border-red-500/25 bg-red-500/10 py-1.5 text-[10px] font-medium text-red-300 hover:bg-red-500/20"
+              >
+                Bersihkan Semua Data Tersimpan di Browser
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Aspect Ratio Segmented Selector */}
+        <div
+          role="group"
+          aria-label="Rasio aspek kanvas"
+          className="flex items-center rounded-md border border-zinc-800 bg-zinc-950 p-0.5"
+        >
+          {ASPECT_RATIOS.map((item) => {
+            const active = aspectRatio === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                title={item.desc}
+                aria-pressed={active}
+                onClick={() => onAspectRatioChange(item.id)}
+                className={`h-7 whitespace-nowrap rounded px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
+                  active
+                    ? "bg-zinc-800 text-amber-200"
+                    : "text-zinc-400 hover:text-zinc-200"
+                }`}
+              >
+                {item.label}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Theme Mode & 14 Accent Colors */}
+        <ThemePopover
+          themeMode={themeMode}
+          themeAccent={themeAccent}
+          onChangeMode={onThemeModeChange}
+          onChangeAccent={onThemeAccentChange}
+        />
+
+        {/* Fullscreen Toggle */}
+        <button
+          type="button"
+          title={isFullscreen ? "Keluar Layar Penuh (F)" : "Layar Penuh (F)"}
+          aria-label={isFullscreen ? "Keluar layar penuh" : "Aktifkan layar penuh"}
+          onClick={onToggleFullscreen}
+          className="flex h-8.5 w-8.5 items-center justify-center rounded-md border border-zinc-800 bg-zinc-900 text-zinc-300 transition-colors hover:border-zinc-600 hover:text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+        >
+          {isFullscreen ? (
+            <Minimize2 className="h-3.5 w-3.5" />
+          ) : (
+            <Maximize2 className="h-3.5 w-3.5" />
+          )}
+        </button>
+
+        {/* Primary Action: Export Video (MP4) */}
+        <button
+          type="button"
+          onClick={onOpenExport}
+          className="inline-flex h-8.5 items-center gap-1.5 whitespace-nowrap rounded-md bg-amber-600 px-3.5 text-xs font-semibold text-zinc-950 transition-colors hover:bg-amber-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
+        >
+          <Download className="h-3.5 w-3.5" />
+          <span>Export Video (MP4)</span>
+        </button>
+      </div>
+    </header>
+  );
+}
