@@ -4,6 +4,7 @@ import { VisualizerRenderer } from "./canvas/renderVisualizer";
 import { ControlSidebar } from "./components/ControlSidebar";
 import { ExportModal } from "./components/ExportModal";
 import { FullscreenGate } from "./components/FullscreenGate";
+import { OfflineIndicator } from "./components/OfflineIndicator";
 import { PreviewStage } from "./components/PreviewStage";
 import { TopBar } from "./components/TopBar";
 import {
@@ -328,22 +329,32 @@ export default function App() {
   }, []);
 
   // Mandatory auto-fullscreen attempt on app open + live listener
+  // Skips gate automatically when already running as an installed standalone PWA or on iOS without Fullscreen API
   useEffect(() => {
+    const isStandaloneApp =
+      window.matchMedia?.("(display-mode: standalone)").matches ||
+      (window.navigator as Navigator & { standalone?: boolean }).standalone === true;
+
+    const rootEl = document.documentElement;
+    const supportsFullscreen = typeof rootEl.requestFullscreen === "function";
+
+    if (isStandaloneApp || !supportsFullscreen) {
+      setFsFallbackAllowed(true);
+      setFsDismissed(true);
+    }
+
     const onFsChange = () => {
       const active = Boolean(document.fullscreenElement);
       setIsFullscreen(active);
       if (active) {
         setFsDismissed(true);
-      } else {
-        // Re-show gate when user leaves fullscreen unless browser policy previously blocked it
+      } else if (!isStandaloneApp && supportsFullscreen) {
         setFsDismissed(false);
       }
     };
     document.addEventListener("fullscreenchange", onFsChange);
 
-    // Attempt automatic fullscreen silently on load (many browsers require user gesture)
-    const rootEl = document.documentElement;
-    if (!document.fullscreenElement && typeof rootEl.requestFullscreen === "function") {
+    if (!isStandaloneApp && !document.fullscreenElement && supportsFullscreen) {
       rootEl
         .requestFullscreen()
         .then(() => {
@@ -351,11 +362,8 @@ export default function App() {
           setFsDismissed(true);
         })
         .catch(() => {
-          // Stay on FullscreenGate so user can trigger fullscreen with 1 click
           setFsFallbackAllowed(true);
         });
-    } else if (typeof rootEl.requestFullscreen !== "function") {
-      setFsFallbackAllowed(true);
     }
 
     return () => {
@@ -1494,7 +1502,7 @@ export default function App() {
   }, [state.aspectRatio, exportSettings.resolution]);
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#09090b] text-zinc-100 lg:h-screen lg:overflow-hidden">
+    <div className="studio-app-shell flex min-h-[100dvh] flex-col bg-[#09090b] text-zinc-100 lg:h-[100dvh] lg:overflow-hidden">
       <TopBar
         aspectRatio={state.aspectRatio}
         isFullscreen={isFullscreen}
@@ -1664,6 +1672,8 @@ export default function App() {
           onContinueWithoutFullscreen={() => setFsDismissed(true)}
         />
       )}
+
+      <OfflineIndicator />
 
       {toast && (
         <div

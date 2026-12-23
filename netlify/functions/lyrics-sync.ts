@@ -1,0 +1,463 @@
+import { GoogleGenAI } from "@google/genai";
+
+const ALLOWED_AUDIO_MIMES = new Set([
+  "audio/mpeg",
+  "audio/mp3",
+  "audio/wav",
+  "audio/x-wav",
+  "audio/wave",
+  "audio/mp4",
+  "audio/m4a",
+  "audio/x-m4a",
+  "audio/aac",
+  "audio/ogg",
+  "audio/webm",
+  "audio/flac",
+  "audio/x-flac",
+  "application/octet-stream",
+]);
+
+const EXT_TO_MIME: Record<string, string> = {
+  ".mp3": "audio/mp3",
+  ".wav": "audio/wav",
+  ".m4a": "audio/mp4",
+  ".mp4": "audio/mp4",
+  ".aac": "audio/aac",
+  ".ogg": "audio/ogg",
+  ".webm": "audio/webm",
+  ".flac": "audio/flac",
+};
+
+const MAX_BASE64_BYTES = 22 * 1024 * 1024;
+
+function jsonResponse(payload: unknown, status = 200): Response {
+  return new Response(JSON.stringify(payload), {
+    status,
+    headers: {
+      "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": "no-store",
+    },
+  });
+}
+
+function formatLrcTs(seconds: number): string {
+  const safe = Number.isFinite(seconds) && seconds > 0 ? seconds : 0;
+  const totalCs = Math.round(safe * 100);
+  const mins = Math.floor(totalCs / 6000);
+  const secs = Math.floor((totalCs % 6000) / 100);
+  const cs = totalCs % 100;
+  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}.${String(cs).padStart(2, "0")}`;
+}
+
+function parseTsToken(mins: string, secs: string, fracRaw?: string): number {
+  const f = fracRaw ?? "0";
+  const frac =
+    f.length === 1 ? Number(f) / 10 : f.length === 2 ? Number(f) / 100 : Number(f) / 1000;
+  return Math.max(0, Number(mins) * 60 + Number(secs) + frac);
+}
+
+function splitLongPlainText(text: string, maxChars = 56): string[] {
+  const clean = text.replace(/\s+/g, " ").trim();
+  if (!clean) return [];
+  if (clean.length <= maxChars) return [clean];
+
+  const bySentence = clean
+    .split(/(?<=[.!?;])\s+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  const out: string[] = [];
+  for (const part of bySentence) {
+    if (part.length <= maxChars) {
+      out.push(part);
+      continue;
+    }
+    const byClause = part
+      .split(/(?<=,)\s+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    for (const clause of byClause) {
+      if (clause.length <= maxChars) {
+        out.push(clause);
+        continue;
+      }
+      const words = clause.split(/\s+/);
+      let chunk = "";
+      for (const w of words) {
+        const next = chunk ? `${chunk} ${w}` : w;
+        if (next.length > maxChars && chunk) {
+          out.push(chunk);
+          chunk = w;
+        } else {
+          chunk = next;
+        }
+      }
+      if (chunk) out.push(chunk);
+    }
+  }
+  return out;
+}
+
+interface ParsedEntry {
+  time: number;
+  text: string;
+  words?: Array<{ time: number; text: string }>;
+}
+
+function sanitizeLrcOutput(raw: string): string {
+  const cleaned = raw
+    .replace(/^```(?:lrc|text|plaintext)?\s*/i, "")
+    .replace(/```\s*$/i, "")
+    .replace(/\\r\\n|\\n/g, "\n")
+    .trim();
+
+  const rawLines = cleaned
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+
+  const entries: ParsedEntry[] = [];
+  const lineTagRegex = /\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?\]/g;
+  const wordTagRegex = /<(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?>\s*([^<]+)/g;
+
+  for (const rawLine of rawLines) {
+    if (/^\[(ti|ar|al|by|offset|length|re|ve):/i.test(rawLine)) continue;
+    const matches = Array.from(rawLine.matchAll(lineTagRegex));
+    if (matches.length === 0) continue;
+
+    let pendingTimes: number[] = [];
+    for (let i = 0; i < matches.length; i += 1) {
+      const m = matches[i];
+      const time = parseTsToken(m[1], m[2], m[3]);
+      const startIdx = (m.index ?? 0) + m[0].length;
+      const endIdx = i + 1 < matches.length ? (matches[i + 1].index ?? rawLine.length) : rawLine.length;
+      const content = rawLine.slice(startIdx, endIdx).trim();
+
+      if (!content) {
+        pendingTimes.push(time);
+        continue;
+      }
+
+      const times = [...pendingTimes, time];
+      pendingTimes = [];
+
+      const wordMatches = Array.from(content.matchAll(wordTagRegex));
+      if (wordMatches.length > 0) {
+        const words: Array<{ time: number; text: string }> = [];
+        for (const wm of wordMatches) {
+          const wt = parseTsToken(wm[1], wm[2], wm[3]);
+          const chunk = wm[4].trim();
+          if (!chunk) continue;
+          const sub = chunk.split(/\s+/).filter(Boolean);
+          sub.forEach((sw, idx) => {
+            words.push({ time: idx === 0 ? wt : Number((wt + idx * 0.22).toFixed(3)), text: sw });
+          });
+        }
+        if (words.length === 0) continue;
+
+        for (const baseTime of times) {
+          const shift = baseTime - words[0].time;
+          const applyShift = times.length > 1;
+          let group: Array<{ time: number; text: string }> = [];
+          let charLen = 0;
+          const flushGroup = () => {
+            if (group.length === 0) return;
+            entries.push({
+              time: group[0].time,
+              text: group.map((w) => w.text).join(" "),
+              words: group,
+            });
+            group = [];
+            charLen = 0;
+          };
+
+          for (const w of words) {
+            const adj = applyShift ? Math.max(0, Number((w.time + shift).toFixed(3))) : w.time;
+            const prev = group.length > 0 ? group[group.length - 1] : null;
+            const projected = prev ? charLen + 1 + w.text.length : w.text.length;
+            const gap = prev ? adj - prev.time : 0;
+            const prevEndSentence = prev ? /[.!?;]$/.test(prev.text) : false;
+            const prevEndClause = prev ? /[,:]$/.test(prev.text) : false;
+            if (
+              prev &&
+              (prevEndSentence ||
+                gap >= 2.0 ||
+                group.length >= 14 ||
+                projected > 92 ||
+                (prevEndClause && (group.length >= 9 || charLen >= 60)))
+            ) {
+              flushGroup();
+            }
+            group.push({ time: adj, text: w.text });
+            charLen = group.length === 1 ? w.text.length : charLen + 1 + w.text.length;
+          }
+          flushGroup();
+        }
+      } else {
+        const plain = content.replace(/<\d{1,2}:\d{2}(?:[.:]\d{1,3})?>/g, "").trim();
+        if (!plain) continue;
+        const segments = splitLongPlainText(plain, 92);
+        for (const t of times) {
+          let cursor = t;
+          for (const seg of segments) {
+            entries.push({ time: Number(cursor.toFixed(2)), text: seg });
+            const wc = seg.split(/\s+/).filter(Boolean).length;
+            cursor += Math.max(2.2, Math.min(5.2, wc * 0.44 + 0.6));
+          }
+        }
+      }
+    }
+  }
+
+  entries.sort((a, b) => a.time - b.time);
+
+  return entries
+    .map((entry) => {
+      const tag = `[${formatLrcTs(entry.time)}]`;
+      if (entry.words && entry.words.length > 0) {
+        return `${tag} ${entry.words.map((w) => `<${formatLrcTs(w.time)}> ${w.text}`).join(" ")}`;
+      }
+      return `${tag} ${entry.text}`;
+    })
+    .join("\n");
+}
+
+function resolveAudioMime(rawMime: unknown, fileName: unknown): string | null {
+  const cleanMime = typeof rawMime === "string" ? rawMime.toLowerCase().split(";")[0].trim() : "";
+  const cleanName = typeof fileName === "string" ? fileName.toLowerCase().trim() : "";
+
+  if (cleanMime && cleanMime !== "application/octet-stream") {
+    if (!ALLOWED_AUDIO_MIMES.has(cleanMime)) return null;
+    if (cleanMime === "audio/x-m4a" || cleanMime === "audio/m4a") return "audio/mp4";
+    if (cleanMime === "audio/x-wav" || cleanMime === "audio/wave") return "audio/wav";
+    if (cleanMime === "audio/x-flac") return "audio/flac";
+    if (cleanMime === "audio/mpeg") return "audio/mp3";
+    return cleanMime;
+  }
+
+  for (const [ext, mime] of Object.entries(EXT_TO_MIME)) {
+    if (cleanName.endsWith(ext)) return mime;
+  }
+
+  return "audio/mp3";
+}
+
+function getErrorStatus(err: unknown): number | undefined {
+  if (typeof err === "object" && err !== null && "status" in err) {
+    const val = (err as { status?: unknown }).status;
+    if (typeof val === "number") return val;
+  }
+  return undefined;
+}
+
+export default async function handler(req: Request): Promise<Response> {
+  if (req.method === "OPTIONS") {
+    return new Response(null, { status: 204 });
+  }
+  if (req.method !== "POST") {
+    return jsonResponse({ error: "Method not allowed" }, 405);
+  }
+
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!apiKey) {
+    return jsonResponse(
+      {
+        error:
+          "Kunci Gemini AI belum diatur di Netlify. Tambahkan GEMINI_API_KEY pada Site configuration > Environment variables.",
+      },
+      503
+    );
+  }
+
+  let body: {
+    audioBase64?: unknown;
+    mimeType?: unknown;
+    fileName?: unknown;
+    mode?: unknown;
+    lyricsText?: unknown;
+    duration?: unknown;
+    wordLevel?: unknown;
+  };
+
+  try {
+    body = (await req.json()) as typeof body;
+  } catch {
+    return jsonResponse({ error: "Permintaan JSON tidak valid." }, 400);
+  }
+
+  if (typeof body.audioBase64 !== "string" || body.audioBase64.trim().length === 0) {
+    return jsonResponse(
+      { error: "Data audio tidak ditemukan. Silakan unggah file audio terlebih dahulu." },
+      400
+    );
+  }
+
+  const strippedBase64 = body.audioBase64.replace(/^data:[^;]+;base64,/, "").trim();
+  if (strippedBase64.length > MAX_BASE64_BYTES) {
+    return jsonResponse(
+      { error: "Ukuran file audio terlalu besar untuk diproses langsung (maksimal sekitar 15 MB)." },
+      413
+    );
+  }
+
+  const resolvedMime = resolveAudioMime(body.mimeType, body.fileName);
+  if (!resolvedMime) {
+    return jsonResponse(
+      { error: "Format audio tidak didukung. Gunakan MP3, WAV, M4A, OGG, FLAC, atau WebM." },
+      400
+    );
+  }
+
+  const mode = body.mode === "guided" ? "guided" : "transcribe";
+  const wordLevel = body.wordLevel !== false;
+  const lyricsText = typeof body.lyricsText === "string" ? body.lyricsText.trim() : "";
+  const durationHint =
+    typeof body.duration === "number" && Number.isFinite(body.duration) && body.duration > 0
+      ? `Durasi total audio sekitar ${body.duration.toFixed(1)} detik. JANGAN memberi timestamp melewati durasi total audio.`
+      : "";
+
+  if (mode === "guided" && !lyricsText) {
+    return jsonResponse(
+      { error: "Mode Sinkronkan Lirik membutuhkan teks lirik di kolom editor terlebih dahulu." },
+      400
+    );
+  }
+
+  const ai = new GoogleGenAI({ apiKey });
+
+  const formatRule = wordLevel
+    ? [
+        "1. Gunakan format Enhanced LRC PER KATA & PER KALIMAT UTUH (setiap kalimat lagu di satu baris baru menggunakan ENTER/newline).",
+        "CONTOH FORMAT WAJIB:",
+        "[00:08.20] <00:08.20> Lampu <00:08.85> kota <00:09.40> mulai <00:09.95> meredup",
+        "[00:13.50] <00:13.50> Menyisakan <00:14.40> bayangmu <00:15.30> yang <00:15.90> diam",
+      ].join("\n")
+    : [
+        "1. Gunakan format LRC PER KALIMAT UTUH (setiap kalimat lagu di satu baris baru menggunakan ENTER/newline).",
+        "CONTOH FORMAT WAJIB:",
+        "[00:08.20] Lampu kota mulai meredup",
+        "[00:13.50] Menyisakan bayangmu yang diam",
+      ].join("\n");
+
+  const systemInstruction = [
+    "Anda adalah transkriber dan penyinkron lirik musik profesional berstandar studio rekaman.",
+    "ATURAN KETAT:",
+    formatRule,
+    "2. JAGA SETIAP KALIMAT TETAP UTUH! DILARANG memisahkan kata dari kalimatnya atau memotong satu kalimat lagu ke baris berikutnya. Setiap baris [mm:ss.xx] adalah SATU frasa/kalimat lagu yang dinyanyikan secara utuh (biasanya 4-12 kata). Pisahkan antar kalimat dengan karakter baris baru (newline). DILARANG menggabungkan seluruh lagu menjadi satu paragraf!",
+    "3. AKURASI EJAAN & ZERO TYPO: Transkripsikan SETIAP kata yang benar-benar dinyanyikan dengan ejaan baku yang tepat (KBBI untuk Bahasa Indonesia, ejaan kamus standar untuk Bahasa Inggris).",
+    "4. DILARANG menambahkan teks pembuka, penutup, penjelasan, label [Verse]/[Chorus], nomor baris, atau markdown code fence.",
+    "5. Urutkan semua timestamp secara kronologis ketat dari awal sampai akhir lagu.",
+    "6. JANGAN menampilkan lirik di intro instrumental sebelum suara penyanyi benar-benar terdengar!",
+    "7. Jika audio sepenuhnya instrumental tanpa vokal penyanyi, HANYA kembalikan baris: [00:00.00] ♪ (Instrumental).",
+    "8. Format timestamp wajib dua digit menit, dua digit detik, dan dua digit centiseconds: [mm:ss.xx] dan <mm:ss.xx>.",
+  ].join("\n");
+
+  const promptText =
+    mode === "guided"
+      ? `Dengarkan audio ini dengan ketelitian tinggi dan cocokkan setiap ${wordLevel ? "kata tepat pada awal pengucapannya dan setiap baris kalimat" : "baris kalimat"} lirik berikut persis dengan suara penyanyi. Jangan pisahkan kata dari kalimatnya. Pertahankan ejaan asli yang diberikan. Lewati intro instrumental sebelum vokal terdengar.\n${durationHint}\n\nLirik acuan:\n${lyricsText}`
+      : `Dengarkan audio ini dari awal hingga akhir dengan ketelitian sangat tinggi. Deteksi SETIAP kata yang dinyanyikan tanpa ada yang terlewat dan tanpa typo, lalu susun dalam ${wordLevel ? "Enhanced LRC per kata dengan kalimat utuh per baris" : "LRC per kalimat utuh per baris"}. Jangan sampai ada kata yang terpisah dari kalimatnya. Lewati intro instrumental sebelum vokal terdengar.\n${durationHint}`;
+
+  const candidateModels = ["gemini-3.5-flash-lite", "gemini-helium"];
+  let lastError: unknown = null;
+
+  for (const model of candidateModels) {
+    try {
+      const interaction = await ai.interactions.create({
+        model,
+        system_instruction: systemInstruction,
+        input: [
+          { type: "audio", mime_type: resolvedMime, data: strippedBase64 },
+          { type: "text", text: promptText },
+        ],
+        generation_config: { thinking_level: "low" },
+        store: false,
+      });
+
+      let lrc = sanitizeLrcOutput((interaction.output_text ?? "").trim());
+      if (!lrc) {
+        return jsonResponse(
+          {
+            error:
+              "Tidak ada lirik vokal yang terdeteksi jelas pada file audio ini. Coba mode Guided Sync atau file audio bervokal lebih jelas.",
+          },
+          422
+        );
+      }
+
+      let proofreadApplied = false;
+      if (mode === "transcribe" && !lrc.includes("♪ (Instrumental)")) {
+        try {
+          const proofInteraction = await ai.interactions.create({
+            model: "gemini-3.5-flash-lite",
+            system_instruction: [
+              "Anda adalah editor ejaan lirik musik profesional (Bahasa Indonesia & Inggris).",
+              "Perbaiki HANYA typo/salah ketik, kata yang terbelah tidak wajar, atau ejaan tidak baku.",
+              "JANGAN mengubah, menambah, menghapus, atau menggeser satupun tag timestamp [mm:ss.xx] maupun <mm:ss.xx>.",
+              "JANGAN mengubah jumlah baris maupun menggabungkan baris.",
+              "Kembalikan HANYA teks LRC yang sudah bersih tanpa komentar atau markdown.",
+            ].join("\n"),
+            input: lrc,
+            generation_config: { thinking_level: "minimal" },
+            store: false,
+          });
+          const candidate = sanitizeLrcOutput((proofInteraction.output_text ?? "").trim());
+          const origTagCount = (lrc.match(/[\[<]\d{1,2}:\d{2}(?:[.:]\d{1,3})?[\]>]/g) ?? []).length;
+          const newTagCount = (candidate.match(/[\[<]\d{1,2}:\d{2}(?:[.:]\d{1,3})?[\]>]/g) ?? []).length;
+          if (candidate && origTagCount === newTagCount) {
+            lrc = candidate;
+            proofreadApplied = true;
+          }
+        } catch {
+          // retain pass 1 result if optional proofread pass fails
+        }
+      }
+
+      const lineCount = lrc.split("\n").filter(Boolean).length;
+      const hasWordTags = /<\d{1,2}:\d{2}(?:[.:]\d{1,3})?>/.test(lrc);
+      return jsonResponse({ lrc, lineCount, hasWordTags, proofreadApplied, model }, 200);
+    } catch (err: unknown) {
+      lastError = err;
+      const status = getErrorStatus(err);
+      const msg = err instanceof Error ? err.message.toLowerCase() : "";
+      if (
+        status === 429 ||
+        status === 503 ||
+        status === 404 ||
+        msg.includes("rate limit") ||
+        msg.includes("resource_exhausted") ||
+        msg.includes("not found") ||
+        msg.includes("not supported")
+      ) {
+        continue;
+      }
+      break;
+    }
+  }
+
+  const finalStatus = getErrorStatus(lastError);
+  const lower = (lastError instanceof Error ? lastError.message : "").toLowerCase();
+
+  if (finalStatus === 429 || lower.includes("rate limit") || lower.includes("resource_exhausted")) {
+    return jsonResponse(
+      { error: "Kuota Gemini AI sedang mencapai batas. Tunggu beberapa saat lalu coba lagi." },
+      429
+    );
+  }
+  if (finalStatus === 403 || lower.includes("api_key") || lower.includes("permission_denied")) {
+    return jsonResponse(
+      { error: "Kunci Gemini API tidak valid atau ditolak. Periksa pengaturan di Netlify." },
+      403
+    );
+  }
+  if (finalStatus === 400 || lower.includes("invalid_argument")) {
+    return jsonResponse(
+      { error: "File audio tidak bisa dibaca oleh model AI. Coba konversi ke MP3 atau WAV standar lalu unggah ulang." },
+      400
+    );
+  }
+
+  return jsonResponse(
+    { error: "Gagal menganalisis audio dengan Gemini AI. Pastikan format audio valid lalu coba lagi." },
+    502
+  );
+}

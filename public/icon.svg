@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <radialGradient id="bgGrad" cx="50%" cy="35%" r="75%">
+      <stop offset="0%" stop-color="#1c1917" />
+      <stop offset="55%" stop-color="#0d0d11" />
+      <stop offset="100%" stop-color="#09090b" />
+    </radialGradient>
+    <radialGradient id="glowGrad" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#f59e0b" stop-opacity="0.34" />
+      <stop offset="60%" stop-color="#d97706" stop-opacity="0.10" />
+      <stop offset="100%" stop-color="#d97706" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="amberGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fde68a" />
+      <stop offset="45%" stop-color="#f59e0b" />
+      <stop offset="100%" stop-color="#b45309" />
+    </linearGradient>
+    <linearGradient id="barGrad" x1="0%" y1="100%" x2="0%" y2="0%">
+      <stop offset="0%" stop-color="#b45309" />
+      <stop offset="55%" stop-color="#f59e0b" />
+      <stop offset="100%" stop-color="#fef3c7" />
+    </linearGradient>
+  </defs>
+
+  <rect width="512" height="512" rx="108" fill="url(#bgGrad)" />
+  <rect x="6" y="6" width="500" height="500" rx="102" fill="none" stroke="#f59e0b" stroke-opacity="0.28" stroke-width="4" />
+
+  <circle cx="256" cy="256" r="210" fill="url(#glowGrad)" />
+
+  <!-- Outer Visualizer Ring -->
+  <circle cx="256" cy="256" r="168" fill="none" stroke="url(#amberGrad)" stroke-width="6" stroke-opacity="0.65" />
+  <circle cx="256" cy="256" r="148" fill="none" stroke="#f59e0b" stroke-width="2" stroke-opacity="0.32" stroke-dasharray="10 10" />
+
+  <!-- Audio Equalizer Bars (Left & Right Symmetrical Accent) -->
+  <g fill="url(#barGrad)" opacity="0.9">
+    <rect x="128" y="236" width="12" height="40" rx="6" />
+    <rect x="148" y="210" width="12" height="92" rx="6" />
+    <rect x="168" y="228" width="12" height="56" rx="6" />
+    <rect x="332" y="228" width="12" height="56" rx="6" />
+    <rect x="352" y="210" width="12" height="92" rx="6" />
+    <rect x="372" y="236" width="12" height="40" rx="6" />
+  </g>
+
+  <!-- Central TY Monogram Emblem -->
+  <circle cx="256" cy="256" r="96" fill="#09090b" fill-opacity="0.88" stroke="url(#amberGrad)" stroke-width="5" />
+  <text
+    x="256"
+    y="286"
+    text-anchor="middle"
+    font-family="Georgia, 'Times New Roman', serif"
+    font-size="96"
+    font-weight="700"
+    letter-spacing="4"
+    fill="url(#amberGrad)"
+  >TY</text>
+
+  <!-- Subtle bottom studio accent bar -->
+  <rect x="206" y="382" width="100" height="6" rx="3" fill="url(#amberGrad)" opacity="0.75" />
+</svg>

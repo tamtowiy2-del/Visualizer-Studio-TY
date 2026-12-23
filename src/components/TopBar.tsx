@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import type { AspectRatio, ThemeAccentId, ThemeMode } from "../types/studio";
 import { formatStorageBytes, type SavedLibraryProject } from "../utils/studioStorage";
+import { PWAInstallButton } from "./PWAInstallButton";
 import { ThemePopover } from "./ThemePopover";
 
 interface TopBarProps {
@@ -101,7 +102,7 @@ export function TopBar({
   };
 
   return (
-    <header className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-800/80 bg-[#0d0d11] px-4 py-2.5 lg:flex-nowrap lg:px-5">
+    <header className="studio-topbar flex flex-wrap items-center justify-between gap-2.5 border-b border-zinc-800/80 bg-[#0d0d11] px-3 py-2.5 sm:px-4 lg:flex-nowrap lg:gap-3 lg:px-5">
       {/* Brand Wordmark */}
       <div className="flex items-center gap-2.5 shrink-0">
         <div
@@ -373,6 +374,9 @@ export function TopBar({
           onChangeAccent={onThemeAccentChange}
         />
 
+        {/* In-App PWA Install Action (Chrome/Android/Desktop & iOS Safari) */}
+        <PWAInstallButton />
+
         {/* Fullscreen Toggle */}
         <button
           type="button"
@@ -392,10 +396,11 @@ export function TopBar({
         <button
           type="button"
           onClick={onOpenExport}
-          className="inline-flex h-8.5 items-center gap-1.5 whitespace-nowrap rounded-md bg-amber-600 px-3.5 text-xs font-semibold text-zinc-950 transition-colors hover:bg-amber-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
+          className="inline-flex h-8.5 items-center gap-1.5 whitespace-nowrap rounded-md bg-amber-600 px-3 text-xs font-semibold text-zinc-950 transition-colors hover:bg-amber-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 sm:px-3.5"
         >
           <Download className="h-3.5 w-3.5" />
-          <span>Export Video (MP4)</span>
+          <span className="hidden sm:inline">Export Video (MP4)</span>
+          <span className="sm:hidden">Export</span>
         </button>
       </div>
     </header>

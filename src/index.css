@@ -32,6 +32,19 @@ html[data-theme="light"] {
     color: var(--studio-text);
     font-family: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
     transition: background-color 0.2s ease, color 0.2s ease;
+    overscroll-behavior-y: none;
+    overflow-x: clip;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .studio-topbar {
+    padding-top: max(0.625rem, env(safe-area-inset-top));
+    padding-left: max(0.75rem, env(safe-area-inset-left));
+    padding-right: max(0.75rem, env(safe-area-inset-right));
+  }
+
+  .studio-app-shell {
+    padding-bottom: env(safe-area-inset-bottom);
   }
 
   button,

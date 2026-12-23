@@ -84,14 +84,14 @@ export function PreviewStage({
 
   const aspectClass =
     aspectRatio === "9:16"
-      ? "aspect-[9/16] max-h-[calc(100vh-230px)] w-auto"
+      ? "aspect-[9/16] max-h-[calc(100dvh-230px)] w-auto max-w-full"
       : aspectRatio === "1:1"
-        ? "aspect-square max-h-[calc(100vh-230px)] w-auto"
+        ? "aspect-square max-h-[calc(100dvh-230px)] w-auto max-w-full"
         : "aspect-[16/9] w-full max-w-[1120px]";
 
   return (
     <main
-      className="flex min-h-[420px] flex-1 flex-col bg-[#09090b] lg:min-h-0"
+      className="flex min-h-[340px] flex-1 flex-col bg-[#09090b] sm:min-h-[420px] lg:min-h-0"
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
