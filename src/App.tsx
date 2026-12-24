@@ -53,6 +53,7 @@ import {
   type StudioProjectFilePayload,
 } from "./utils/projectAudio";
 import { applyBrandingConfig, extractBrandingConfig } from "./utils/brandingPresets";
+import type { CloudProjectRecord } from "./utils/cloudSync";
 import { formatTime } from "./utils/lrc";
 import { MAX_TRIM_FADE_SEC, resolveTrimRange } from "./utils/audioTrim";
 import {
@@ -1543,6 +1544,57 @@ export default function App() {
     [refreshProjectStorageInfo, showToast]
   );
 
+  const handleOpenCloudProject = useCallback(
+    (project: CloudProjectRecord) => {
+      setState((prev) => ({ ...prev, ...sanitizeStudioState(project.state) }));
+      if (typeof project.rawLyricsText === "string") {
+        setRawLyricsText(project.rawLyricsText);
+        setLyrics(
+          hasLrcTimestamps(project.rawLyricsText)
+            ? parseLrc(project.rawLyricsText)
+            : plainTextToDraftLyrics(project.rawLyricsText, 5)
+        );
+      }
+
+      const expectedName = project.audioName;
+      const expectedSize = project.audioSizeBytes || null;
+      const currentMatches = Boolean(
+        audioFileRef.current &&
+          expectedName &&
+          audioFileRef.current.name === expectedName &&
+          (!expectedSize || audioFileRef.current.size === expectedSize)
+      );
+      if (currentMatches) {
+        setMissingAudioNotice(null);
+        showToast(`Proyek cloud "${project.name}" dibuka`);
+      } else {
+        const notice = buildMissingAudioNotice({
+          source: "library",
+          projectName: project.name,
+          includeAudio: false,
+          audioMeta: expectedName
+            ? {
+                name: expectedName,
+                size: expectedSize ?? 0,
+                type: "audio/mpeg",
+                lastModified: project.updatedAtMs,
+              }
+            : null,
+          legacyAudioName: expectedName,
+          hadAudioFlag: Boolean(expectedName),
+          hasResolvedAudio: false,
+        });
+        setMissingAudioNotice(notice);
+        showToast(
+          notice
+            ? `Proyek cloud "${project.name}" dibuka — pilih ulang file audio`
+            : `Proyek cloud "${project.name}" dibuka`
+        );
+      }
+    },
+    [showToast]
+  );
+
   const handleSaveBrandingPreset = useCallback(
     async (name: string): Promise<boolean> => {
       const config = extractBrandingConfig(stateRef.current);
@@ -2406,6 +2458,13 @@ export default function App() {
         storageUsageBytes={storageUsageBytes}
         audioAlreadyDeduplicated={audioAlreadyDeduplicated}
         onOpenProjectLibrary={() => void refreshProjectStorageInfo()}
+        cloudState={state}
+        cloudRawLyricsText={rawLyricsText}
+        cloudBgImageName={bgImageFileRef.current?.name ?? null}
+        cloudBgVideoName={bgVideoFileRef.current?.name ?? null}
+        cloudLogoName={logoFileRef.current?.name ?? null}
+        onOpenCloudProject={handleOpenCloudProject}
+        onCloudNotify={showToast}
       />
 
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain lg:flex-row lg:overflow-hidden">

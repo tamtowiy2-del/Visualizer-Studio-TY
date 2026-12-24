@@ -18,12 +18,14 @@ import {
   Volume2,
 } from "lucide-react";
 import { DEFAULT_LOGO_URL } from "../constants/presets";
-import type { AspectRatio, ThemeAccentId, ThemeMode } from "../types/studio";
+import type { AspectRatio, StudioState, ThemeAccentId, ThemeMode } from "../types/studio";
+import type { CloudProjectRecord } from "../utils/cloudSync";
 import {
   evaluateAudioStorageFit,
   formatAudioSize,
 } from "../utils/projectAudio";
 import { formatStorageBytes, type SavedLibraryProject } from "../utils/studioStorage";
+import { CloudSyncPanel } from "./CloudSyncPanel";
 import { PWAInstallButton } from "./PWAInstallButton";
 import { ThemePopover } from "./ThemePopover";
 
@@ -61,6 +63,13 @@ interface TopBarProps {
   storageUsageBytes?: number | null;
   audioAlreadyDeduplicated?: boolean;
   onOpenProjectLibrary?: () => void;
+  cloudState?: StudioState;
+  cloudRawLyricsText?: string;
+  cloudBgImageName?: string | null;
+  cloudBgVideoName?: string | null;
+  cloudLogoName?: string | null;
+  onOpenCloudProject?: (project: CloudProjectRecord) => void;
+  onCloudNotify?: (msg: string) => void;
 }
 
 const ASPECT_RATIOS: Array<{ id: AspectRatio; label: string; desc: string }> = [
@@ -103,6 +112,13 @@ export function TopBar({
   storageUsageBytes = null,
   audioAlreadyDeduplicated = false,
   onOpenProjectLibrary,
+  cloudState,
+  cloudRawLyricsText = "",
+  cloudBgImageName = null,
+  cloudBgVideoName = null,
+  cloudLogoName = null,
+  onOpenCloudProject,
+  onCloudNotify,
 }: TopBarProps) {
   const audioInputRef = useRef<HTMLInputElement>(null);
   const lyricsInputRef = useRef<HTMLInputElement>(null);
@@ -291,6 +307,24 @@ export function TopBar({
                   </p>
                 </div>
               </div>
+
+              {cloudState && onOpenCloudProject && onCloudNotify && (
+                <CloudSyncPanel
+                  currentState={cloudState}
+                  rawLyricsText={cloudRawLyricsText}
+                  audioName={audioFileName}
+                  audioSizeBytes={audioFileSizeBytes}
+                  bgImageName={cloudBgImageName}
+                  bgVideoName={cloudBgVideoName}
+                  logoName={cloudLogoName}
+                  isPopoverOpen={libraryOpen}
+                  onOpenCloudProject={(proj) => {
+                    onOpenCloudProject(proj);
+                    setLibraryOpen(false);
+                  }}
+                  onNotify={onCloudNotify}
+                />
+              )}
 
               {/* Include Audio in Project Toggle + Size & Storage Quota */}
               {onToggleIncludeAudio && (

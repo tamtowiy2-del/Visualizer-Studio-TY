@@ -2,6 +2,7 @@ import { Component, type ErrorInfo, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { registerSW } from 'virtual:pwa-register';
 import App from './App.tsx';
+import { FirebaseProvider } from './contexts/FirebaseContext.tsx';
 import './index.css';
 
 const RELOAD_GUARD_KEY = 'ty-studio-recovery-reload';
@@ -146,7 +147,9 @@ const rootEl = document.getElementById('root');
 if (rootEl) {
   createRoot(rootEl).render(
     <AppErrorBoundary>
-      <App />
+      <FirebaseProvider>
+        <App />
+      </FirebaseProvider>
     </AppErrorBoundary>,
   );
   (window as Window & { __TY_MOUNTED__?: boolean }).__TY_MOUNTED__ = true;

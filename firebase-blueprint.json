@@ -1,0 +1,180 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Profil privat pengguna terautentikasi Google untuk sinkronisasi proyek TY Visualizer Studio.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "ID pengguna Firebase Auth (harus sama dengan request.auth.uid dan immutable)."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Nama tampilan pengguna."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 254,
+          "description": "Alamat email Google (PII, hanya dapat dibaca/diubah oleh pemilik akun)."
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "URL foto profil Google (opsional)."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["user"],
+          "description": "Peran pengguna standar (tidak dapat dinaikkan sendiri oleh klien)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp saat profil dibuat (immutable)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp pembaruan profil terakhir."
+        }
+      },
+      "required": ["uid", "displayName", "role", "createdAt", "updatedAt"]
+    },
+    "CloudProject": {
+      "title": "CloudProject",
+      "description": "Konfigurasi proyek TY Visualizer Studio yang tersinkronisasi di cloud (tanpa binary audio/video besar).",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID pemilik proyek (immutable)."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Nama proyek pengguna."
+        },
+        "state": {
+          "type": "object",
+          "description": "Snapshot native map StudioState (pengaturan visualizer, background, teks, lirik, EQ, reverb, trim)."
+        },
+        "rawLyricsText": {
+          "type": "string",
+          "maxLength": 200000,
+          "description": "Teks lirik / LRC mentah tersinkronisasi."
+        },
+        "audioName": {
+          "type": "string",
+          "maxLength": 255,
+          "description": "Nama file audio referensi (opsional)."
+        },
+        "audioSizeBytes": {
+          "type": "number",
+          "description": "Ukuran file audio referensi dalam byte (>= 0)."
+        },
+        "audioAssetId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Hash ID aset audio lokal untuk pencocokan otomatis di perangkat yang sama."
+        },
+        "bgImageName": {
+          "type": "string",
+          "maxLength": 255,
+          "description": "Nama file gambar latar kustom (opsional)."
+        },
+        "bgVideoName": {
+          "type": "string",
+          "maxLength": 255,
+          "description": "Nama file video latar kustom (opsional)."
+        },
+        "logoName": {
+          "type": "string",
+          "maxLength": 255,
+          "description": "Nama file logo kustom (opsional)."
+        },
+        "schemaVersion": {
+          "type": "number",
+          "enum": [1],
+          "description": "Versi skema dokumen proyek cloud."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp saat proyek dibuat (immutable)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp pembaruan proyek terakhir."
+        }
+      },
+      "required": ["ownerId", "name", "state", "schemaVersion", "createdAt", "updatedAt"]
+    },
+    "CloudBrandingPreset": {
+      "title": "CloudBrandingPreset",
+      "description": "Preset identitas visual/branding pengguna yang tersinkronisasi di cloud.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID pemilik preset branding (immutable)."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Nama preset branding."
+        },
+        "config": {
+          "type": "object",
+          "description": "Native map BrandingPresetConfig (tipografi, watermark, logo, badge media sosial)."
+        },
+        "logoName": {
+          "type": "string",
+          "maxLength": 255,
+          "description": "Nama file logo referensi (opsional)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp saat preset dibuat (immutable)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp pembaruan preset terakhir."
+        }
+      },
+      "required": ["ownerId", "name", "config", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Dokumen profil privat milik pengguna (email & data akun terisolasi hanya untuk pemilik)."
+    },
+    "/users/{userId}/projects/{projectId}": {
+      "schema": { "$ref": "#/entities/CloudProject" },
+      "description": "Subkoleksi proyek TY Visualizer Studio yang dimiliki dan dikelola oleh pengguna."
+    },
+    "/users/{userId}/brandingPresets/{presetId}": {
+      "schema": { "$ref": "#/entities/CloudBrandingPreset" },
+      "description": "Subkoleksi preset branding milik pengguna yang tersinkronisasi lintas perangkat."
+    }
+  }
+}
