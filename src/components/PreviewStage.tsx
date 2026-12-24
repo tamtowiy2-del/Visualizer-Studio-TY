@@ -11,7 +11,12 @@ import {
   VolumeX,
 } from "lucide-react";
 import type { AspectRatio } from "../types/studio";
+import { resolveTrimRange } from "../utils/audioTrim";
+import type { HighlightCandidate, HighlightWindowSec } from "../utils/autoHighlight";
 import { formatTime } from "../utils/lrc";
+import type { MissingAudioNotice } from "../utils/projectAudio";
+import { AudioTrimPanel, type TrimPatch } from "./AudioTrimPanel";
+import { MissingAudioBanner } from "./MissingAudioBanner";
 
 interface PreviewStageProps {
   canvasRef: RefObject<HTMLCanvasElement | null>;
@@ -34,6 +39,25 @@ interface PreviewStageProps {
   onPlaybackRateChange: (rate: number) => void;
   onSnapshot: () => void;
   onDropAudio: (file: File) => void;
+  trimEnabled?: boolean;
+  trimStart?: number;
+  trimEnd?: number;
+  trimFadeInSec?: number;
+  trimFadeOutSec?: number;
+  onUpdateTrim?: (patch: TrimPatch) => void;
+  onPlayTrimPreview?: () => void;
+  onResetTrim?: () => void;
+  highlights?: HighlightCandidate[];
+  highlightWindowSec?: HighlightWindowSec;
+  isAnalyzingHighlights?: boolean;
+  highlightError?: string | null;
+  onSelectHighlightWindow?: (sec: HighlightWindowSec) => void;
+  onRunAutoHighlight?: (windowSec?: HighlightWindowSec) => void;
+  onApplyHighlight?: (candidate: HighlightCandidate) => void;
+  onPreviewHighlight?: (candidate: HighlightCandidate) => void;
+  missingAudioNotice?: MissingAudioNotice | null;
+  onRelinkAudio?: (file: File) => void;
+  onDismissMissingAudio?: () => void;
 }
 
 export function PreviewStage({
@@ -57,8 +81,37 @@ export function PreviewStage({
   onPlaybackRateChange,
   onSnapshot,
   onDropAudio,
+  trimEnabled = false,
+  trimStart = 0,
+  trimEnd = 0,
+  trimFadeInSec = 0,
+  trimFadeOutSec = 0,
+  onUpdateTrim,
+  onPlayTrimPreview,
+  onResetTrim,
+  highlights,
+  highlightWindowSec,
+  isAnalyzingHighlights,
+  highlightError,
+  onSelectHighlightWindow,
+  onRunAutoHighlight,
+  onApplyHighlight,
+  onPreviewHighlight,
+  missingAudioNotice = null,
+  onRelinkAudio,
+  onDismissMissingAudio,
 }: PreviewStageProps) {
   const [isDragging, setIsDragging] = useState(false);
+
+  const trimRange = resolveTrimRange(
+    { trimEnabled, trimStart, trimEnd, trimFadeInSec, trimFadeOutSec },
+    duration,
+  );
+  const hasVisibleTrimBar = hasAudio && trimEnabled && duration > 0;
+  const trimBarLeftPct = hasVisibleTrimBar ? (trimRange.start / duration) * 100 : 0;
+  const trimBarWidthPct = hasVisibleTrimBar
+    ? Math.max(1, ((trimRange.end - trimRange.start) / duration) * 100)
+    : 0;
 
   const handleDragOver = (e: DragEvent<HTMLDivElement>) => {
     e.preventDefault();
@@ -91,7 +144,7 @@ export function PreviewStage({
 
   return (
     <main
-      className="flex min-h-[340px] flex-1 flex-col bg-[#09090b] sm:min-h-[420px] lg:min-h-0"
+      className="studio-scroll flex shrink-0 flex-col bg-[#09090b] lg:min-h-0 lg:flex-1 lg:overflow-y-auto"
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
@@ -121,8 +174,16 @@ export function PreviewStage({
         </div>
       </div>
 
+      {missingAudioNotice && onRelinkAudio && onDismissMissingAudio && (
+        <MissingAudioBanner
+          notice={missingAudioNotice}
+          onSelectAudioFile={onRelinkAudio}
+          onDismiss={onDismissMissingAudio}
+        />
+      )}
+
       {/* Center Canvas Preview Frame */}
-      <div className="studio-canvas-stage relative flex flex-1 items-center justify-center overflow-hidden p-4 sm:p-6">
+      <div className="studio-canvas-stage relative flex min-h-[220px] flex-1 items-center justify-center overflow-hidden p-4 sm:min-h-[280px] sm:p-6">
         <div
           className={`studio-canvas-frame relative mx-auto flex items-center justify-center overflow-hidden rounded-lg border border-zinc-800/90 bg-black shadow-2xl shadow-black/70 ${aspectClass}`}
         >
@@ -169,17 +230,29 @@ export function PreviewStage({
             >
               {formatTime(currentTime)}
             </span>
-            <input
-              type="range"
-              disabled={!hasAudio}
-              aria-label="Posisi waktu lagu"
-              min={0}
-              max={Math.max(1, duration)}
-              step={0.1}
-              value={Math.min(currentTime, Math.max(1, duration))}
-              onChange={(e) => onSeek(Number(e.target.value))}
-              className="studio-slider flex-1 disabled:opacity-40"
-            />
+            <div className="relative flex flex-1 items-center">
+              {hasVisibleTrimBar && (
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute h-2 rounded-sm border-x border-amber-400/90 bg-amber-500/25"
+                  style={{
+                    left: `${trimBarLeftPct}%`,
+                    width: `${trimBarWidthPct}%`,
+                  }}
+                />
+              )}
+              <input
+                type="range"
+                disabled={!hasAudio}
+                aria-label="Posisi waktu lagu"
+                min={0}
+                max={Math.max(1, duration)}
+                step={0.1}
+                value={Math.min(currentTime, Math.max(1, duration))}
+                onChange={(e) => onSeek(Number(e.target.value))}
+                className="studio-slider relative z-10 flex-1 disabled:opacity-40"
+              />
+            </div>
             <span
               data-testid="time-duration"
               className="w-11 shrink-0 font-mono-num text-[11px] text-zinc-500"
@@ -279,6 +352,31 @@ export function PreviewStage({
               </div>
             </div>
           </div>
+
+          {/* Non-destructive Audio Trim Controls */}
+          {onUpdateTrim && onPlayTrimPreview && onResetTrim && (
+            <AudioTrimPanel
+              hasAudio={hasAudio}
+              duration={duration}
+              currentTime={currentTime}
+              trimEnabled={trimEnabled}
+              trimStart={trimStart}
+              trimEnd={trimEnd}
+              trimFadeInSec={trimFadeInSec}
+              trimFadeOutSec={trimFadeOutSec}
+              onUpdateTrim={onUpdateTrim}
+              onPlayTrimPreview={onPlayTrimPreview}
+              onResetTrim={onResetTrim}
+              highlights={highlights}
+              highlightWindowSec={highlightWindowSec}
+              isAnalyzingHighlights={isAnalyzingHighlights}
+              highlightError={highlightError}
+              onSelectHighlightWindow={onSelectHighlightWindow}
+              onRunAutoHighlight={onRunAutoHighlight}
+              onApplyHighlight={onApplyHighlight}
+              onPreviewHighlight={onPreviewHighlight}
+            />
+          )}
         </div>
       </div>
     </main>

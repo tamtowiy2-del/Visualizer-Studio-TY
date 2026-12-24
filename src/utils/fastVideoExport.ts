@@ -7,6 +7,7 @@ import {
   Muxer as WebmMuxer,
 } from "webm-muxer";
 import { OfflineAudioAnalyzer } from "./offlineFft";
+import { applyFadeToPlanarChunk, clipTimeToSongTime } from "./audioTrim";
 import type { VisualizerRenderer } from "../canvas/renderVisualizer";
 import type { ExportFps, LyricLine, StudioState } from "../types/studio";
 
@@ -33,6 +34,12 @@ export interface FastExportOptions {
   bgVideoEl: HTMLVideoElement | null;
   logoImageEl: HTMLImageElement | null;
   presetBgImages: Map<string, HTMLImageElement>;
+  trim?: {
+    startSec: number;
+    endSec: number;
+    fadeInSec?: number;
+    fadeOutSec?: number;
+  };
   signal: AbortSignal;
   onProgress: (progress: FastExportProgress) => void;
 }
@@ -77,19 +84,24 @@ function getEvenDimension(n: number): number {
   return r % 2 === 0 ? r : r + 1;
 }
 
-function computeAudioChannelDataForChunk(
+function fillAudioChunkPlanar(
   buffer: AudioBuffer,
+  target: Float32Array,
   startFrame: number,
   frameCount: number,
 ): Float32Array {
   const channels = Math.min(2, Math.max(1, buffer.numberOfChannels));
-  const planar = new Float32Array(frameCount * channels);
+  const needed = frameCount * channels;
+  const planar = target.length === needed ? target : new Float32Array(needed);
   for (let c = 0; c < channels; c++) {
     const src = buffer.getChannelData(c);
     const dstOffset = c * frameCount;
     const available = Math.min(frameCount, Math.max(0, src.length - startFrame));
     if (available > 0) {
       planar.set(src.subarray(startFrame, startFrame + available), dstOffset);
+    }
+    if (available < frameCount) {
+      planar.fill(0, dstOffset + available, dstOffset + frameCount);
     }
   }
   return planar;
@@ -104,6 +116,7 @@ async function pickSupportedVideoConfig(
   codec: string;
   container: "mp4" | "webm";
   muxerCodec: "avc" | "vp9" | "vp8";
+  hardwareAcceleration: HardwareAcceleration;
 } | null> {
   if (typeof VideoEncoder === "undefined" || typeof VideoFrame === "undefined") {
     return null;
@@ -122,6 +135,7 @@ async function pickSupportedVideoConfig(
     { codec: "vp8", container: "webm", muxerCodec: "vp8" },
   ];
 
+  // Prefer hardware encoding first across all H.264/VP9 candidates before software fallback
   for (const cand of candidates) {
     try {
       const support = await VideoEncoder.isConfigSupported({
@@ -132,8 +146,16 @@ async function pickSupportedVideoConfig(
         framerate: fps,
         hardwareAcceleration: "prefer-hardware",
       });
-      if (support.supported) return cand;
+      if (support.supported) {
+        return { ...cand, hardwareAcceleration: "prefer-hardware" };
+      }
+    } catch {
+      // Try next codec
+    }
+  }
 
+  for (const cand of candidates) {
+    try {
       const swSupport = await VideoEncoder.isConfigSupported({
         codec: cand.codec,
         width,
@@ -142,7 +164,9 @@ async function pickSupportedVideoConfig(
         framerate: fps,
         hardwareAcceleration: "no-preference",
       });
-      if (swSupport.supported) return cand;
+      if (swSupport.supported) {
+        return { ...cand, hardwareAcceleration: "no-preference" };
+      }
     } catch {
       // Try next codec
     }
@@ -272,16 +296,36 @@ export async function exportVideoFastBackground(
   const arrayBuf = await opts.audioFile.arrayBuffer();
   if (opts.signal.aborted) throw new DOMException("Ekspor dibatalkan.", "AbortError");
 
-  const decodeCtx = new AudioContext();
+  const AudioCtx =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!AudioCtx) {
+    throw new Error("WEBCODECS_UNSUPPORTED");
+  }
+  const decodeCtx = new AudioCtx();
   let decoded: AudioBuffer;
   try {
-    decoded = await decodeCtx.decodeAudioData(arrayBuf.slice(0));
+    decoded = await decodeCtx.decodeAudioData(arrayBuf);
   } finally {
     void decodeCtx.close().catch(() => {});
   }
 
-  const durationSec = Math.max(0.5, decoded.duration);
+  const fullDurationSec = Math.max(0.5, decoded.duration);
   const sampleRate = decoded.sampleRate;
+  const trimStartSec = opts.trim
+    ? Math.max(0, Math.min(fullDurationSec - 0.5, opts.trim.startSec))
+    : 0;
+  const trimEndSec = opts.trim
+    ? Math.max(trimStartSec + 0.5, Math.min(fullDurationSec, opts.trim.endSec))
+    : fullDurationSec;
+  const fadeInSec = Math.max(0, opts.trim?.fadeInSec ?? 0);
+  const fadeOutSec = Math.max(0, opts.trim?.fadeOutSec ?? 0);
+  const startSample = Math.max(0, Math.min(decoded.length, Math.floor(trimStartSec * sampleRate)));
+  const endSample = Math.max(
+    startSample + 1,
+    Math.min(decoded.length, Math.ceil(trimEndSec * sampleRate)),
+  );
+  const durationSec = Math.max(0.5, (endSample - startSample) / sampleRate);
   const channels = Math.min(2, Math.max(1, decoded.numberOfChannels));
   const audioSupport = await pickSupportedAudioConfig(
     videoSupport.container,
@@ -357,6 +401,7 @@ export async function exportVideoFastBackground(
     height,
     bitrate,
     framerate: fps,
+    hardwareAcceleration: videoSupport.hardwareAcceleration,
   });
 
   const audioEncoder = new AudioEncoder({
@@ -376,12 +421,33 @@ export async function exportVideoFastBackground(
     bitrate: 192_000,
   });
 
-  // Offscreen rendering surface so preview canvas & playback remain completely undisturbed
-  const offCanvas = document.createElement("canvas");
-  offCanvas.width = width;
-  offCanvas.height = height;
-  const offCtx = offCanvas.getContext("2d", { alpha: false });
-  if (!offCtx) {
+  // Prefer OffscreenCanvas for zero-DOM overhead & GPU-accelerated 2D rendering,
+  // with clean fallback to DOM canvas on browsers where OffscreenCanvas 2D is unavailable.
+  let offCanvas: HTMLCanvasElement | OffscreenCanvas | null = null;
+  let offCtx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null = null;
+  if (typeof OffscreenCanvas !== "undefined") {
+    try {
+      const oc = new OffscreenCanvas(width, height);
+      const ctx =
+        oc.getContext("2d", { alpha: false, desynchronized: true }) ??
+        oc.getContext("2d", { alpha: false });
+      if (ctx) {
+        offCanvas = oc;
+        offCtx = ctx;
+      }
+    } catch {
+      offCanvas = null;
+      offCtx = null;
+    }
+  }
+  if (!offCanvas || !offCtx) {
+    const domCanvas = document.createElement("canvas");
+    domCanvas.width = width;
+    domCanvas.height = height;
+    offCanvas = domCanvas;
+    offCtx = domCanvas.getContext("2d", { alpha: false });
+  }
+  if (!offCtx || !offCanvas) {
     videoEncoder.close();
     audioEncoder.close();
     throw new Error("Canvas 2D context tidak tersedia untuk ekspor cepat.");
@@ -390,25 +456,56 @@ export async function exportVideoFastBackground(
   const renderer = opts.rendererFactory();
   const analyzer = OfflineAudioAnalyzer.fromAudioBuffer(decoded, opts.state.fftSize);
 
-  const audioChunkSize = 1024;
-  let audioCursorFrame = 0;
+  const audioChunkSize = 4096;
+  const audioScratch = new Float32Array(audioChunkSize * channels);
+  let audioCursorFrame = startSample;
+  const videoQueueLimit = videoSupport.hardwareAcceleration === "prefer-hardware" ? 24 : 14;
 
-  // Helper to encode audio slightly ahead of current video timestamp for crisp A/V sync
-  const pumpAudioUpTo = async (targetSec: number) => {
-    const targetSample = Math.min(decoded.length, Math.ceil(targetSec * sampleRate));
+  // Warm up offline FFT smoothing slightly before clip start so frame 0 has natural energy
+  if (trimStartSec > 0) {
+    const warmupSteps = 4;
+    for (let w = warmupSteps; w >= 1; w--) {
+      const wt = Math.max(0, trimStartSec - w / fps);
+      analyzer.analyzeAt(wt, opts.state.smoothing);
+    }
+  }
+
+  // Batch-encode audio cleanly using 4096-frame reusable chunks ahead of the tight video loop
+  const pumpAudioUpTo = async (targetLocalSec: number) => {
+    const targetSample = Math.min(
+      endSample,
+      startSample + Math.ceil(Math.max(0, targetLocalSec) * sampleRate),
+    );
     while (audioCursorFrame < targetSample) {
       if (audioMuxerError) throw audioMuxerError;
       if (opts.signal.aborted) throw new DOMException("Ekspor dibatalkan.", "AbortError");
 
-      await waitForQueueDrain(() => audioEncoder.encodeQueueSize, 24, opts.signal);
+      if (audioEncoder.encodeQueueSize > 48) {
+        await waitForQueueDrain(() => audioEncoder.encodeQueueSize, 32, opts.signal);
+      }
 
-      const frameCount = Math.min(audioChunkSize, decoded.length - audioCursorFrame);
-      const planar = computeAudioChannelDataForChunk(
+      const frameCount = Math.min(audioChunkSize, endSample - audioCursorFrame);
+      const planar = fillAudioChunkPlanar(
         decoded,
+        audioScratch,
         audioCursorFrame,
         frameCount,
       );
-      const timestampUs = Math.round((audioCursorFrame / sampleRate) * 1_000_000);
+      const localOffsetFrames = audioCursorFrame - startSample;
+      const chunkStartSec = localOffsetFrames / sampleRate;
+      if (fadeInSec > 0 || fadeOutSec > 0) {
+        applyFadeToPlanarChunk(
+          planar,
+          frameCount,
+          channels,
+          chunkStartSec,
+          durationSec,
+          fadeInSec,
+          fadeOutSec,
+          sampleRate,
+        );
+      }
+      const timestampUs = Math.round(chunkStartSec * 1_000_000);
       const audioData = new AudioData({
         format: "f32-planar",
         sampleRate,
@@ -426,7 +523,11 @@ export async function exportVideoFastBackground(
   let lastProgressEmit = 0;
 
   try {
-    const keyFrameInterval = fps * 2;
+    // Pre-encode audio track in full bulk so the video loop runs uninterrupted
+    await pumpAudioUpTo(durationSec + 0.1);
+    const keyFrameInterval = fps * 3;
+    const exactFrameStepUs = 1_000_000 / fps;
+
     for (let i = 0; i < totalFrames; i++) {
       if (opts.signal.aborted) {
         throw new DOMException("Ekspor dibatalkan.", "AbortError");
@@ -434,17 +535,19 @@ export async function exportVideoFastBackground(
       if (videoMuxerError) throw videoMuxerError;
       if (audioMuxerError) throw audioMuxerError;
 
-      const tSec = Math.min(durationSec, i / fps);
-      const frameAudio = analyzer.analyzeAt(tSec, opts.state.smoothing);
+      const tLocal = Math.min(durationSec, i / fps);
+      const tSong = clipTimeToSongTime(tLocal, trimStartSec);
+      const frameAudio = analyzer.analyzeAt(tSong, opts.state.smoothing);
 
       renderer.render({
         ctx: offCtx,
         width,
         height,
-        timeSec: tSec,
-        elapsedSec: tSec,
+        timeSec: tSong,
+        elapsedSec: tLocal,
         isPlaying: true,
         freqData: frameAudio.freqData,
+        beatFreqData: frameAudio.freqData,
         timeData: frameAudio.timeData,
         state: opts.state,
         lyrics: opts.lyrics,
@@ -453,23 +556,24 @@ export async function exportVideoFastBackground(
         logoImageEl: opts.logoImageEl,
       });
 
-      // Keep encoder queue bounded with stall guard so memory stays flat and UI never hangs
-      await waitForQueueDrain(() => videoEncoder.encodeQueueSize, 8, opts.signal);
+      // Keep hardware/software encoder pipeline saturated without overflowing memory
+      if (videoEncoder.encodeQueueSize > videoQueueLimit) {
+        await waitForQueueDrain(
+          () => videoEncoder.encodeQueueSize,
+          Math.max(8, videoQueueLimit - 8),
+          opts.signal,
+        );
+      }
 
       const frame = new VideoFrame(offCanvas, {
-        timestamp: i * frameDurationUs,
+        timestamp: Math.round(i * exactFrameStepUs),
         duration: frameDurationUs,
       });
       videoEncoder.encode(frame, { keyFrame: i % keyFrameInterval === 0 });
       frame.close();
 
-      // Interleave audio chunks ahead of video
-      if (i % 4 === 0 || i === totalFrames - 1) {
-        await pumpAudioUpTo(Math.min(durationSec, tSec + 0.25));
-      }
-
       const now = performance.now();
-      if (i === 0 || i === totalFrames - 1 || now - lastProgressEmit > 140) {
+      if (i === 0 || i === totalFrames - 1 || now - lastProgressEmit > 220) {
         lastProgressEmit = now;
         const elapsedSec = Math.max(0.05, (now - tStart) / 1000);
         const doneFrames = i + 1;
@@ -494,9 +598,6 @@ export async function exportVideoFastBackground(
         await yieldBackgroundTick();
       }
     }
-
-    // Encode remaining tail audio samples
-    await pumpAudioUpTo(durationSec + 0.1);
 
     opts.onProgress({
       phase: "finalizing",

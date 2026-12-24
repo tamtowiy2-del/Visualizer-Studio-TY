@@ -33,7 +33,23 @@ export const EQ_PRESETS_10: EqPresetDefinition[] = [
   { id: "live_stage", label: "Live Stage", gains: [4, 3, 1, -2, 0, 2, 3, 4, 4, 3] },
 ];
 
-export type ReverbRoomType = "studio" | "plate" | "hall" | "cathedral";
+export type ReverbRoomType =
+  | "booth"
+  | "room_small"
+  | "studio"
+  | "garage"
+  | "lounge"
+  | "chamber"
+  | "spring"
+  | "plate"
+  | "club"
+  | "tunnel"
+  | "hall"
+  | "arena"
+  | "church"
+  | "cathedral"
+  | "ethereal";
+
 export type MetronomeSound = "wood" | "digital" | "rimshot" | "hihat" | "bell";
 export type MetronomeSubdivision = 1 | 2 | 3 | 4; // 1=1/4, 2=1/8, 3=1/8T, 4=1/16
 
@@ -53,11 +69,32 @@ export const TIME_SIGNATURES: TimeSignatureOption[] = [
   { label: "12/8", beatsPerBar: 12, beatUnit: 8 },
 ];
 
-export const REVERB_ROOMS: Array<{ id: ReverbRoomType; label: string; decay: number }> = [
-  { id: "studio", label: "Studio", decay: 0.9 },
-  { id: "plate", label: "Plate", decay: 1.7 },
-  { id: "hall", label: "Hall", decay: 2.6 },
-  { id: "cathedral", label: "Cathedral", decay: 4.2 },
+export interface ReverbRoomDefinition {
+  id: ReverbRoomType;
+  label: string;
+  decay: number; // seconds
+  damping: number; // 0..0.95 (higher = warmer/darker tail)
+  curve: number; // decay exponent (higher = faster initial drop)
+  preDelayMs: number; // ms before main diffuse tail starts
+  stereoSpread: number; // 0.3..1.0 L/R decorrelation gain
+}
+
+export const REVERB_ROOMS: ReverbRoomDefinition[] = [
+  { id: "booth", label: "Vocal Booth", decay: 0.38, damping: 0.72, curve: 3.8, preDelayMs: 4, stereoSpread: 0.55 },
+  { id: "room_small", label: "Kamar Kecil", decay: 0.58, damping: 0.65, curve: 3.4, preDelayMs: 7, stereoSpread: 0.68 },
+  { id: "studio", label: "Studio", decay: 0.9, damping: 0.58, curve: 2.9, preDelayMs: 10, stereoSpread: 0.78 },
+  { id: "garage", label: "Garasi Live", decay: 1.12, damping: 0.44, curve: 2.6, preDelayMs: 14, stereoSpread: 0.85 },
+  { id: "lounge", label: "Acoustic Lounge", decay: 1.28, damping: 0.68, curve: 2.8, preDelayMs: 16, stereoSpread: 0.82 },
+  { id: "chamber", label: "Chamber", decay: 1.48, damping: 0.56, curve: 2.7, preDelayMs: 18, stereoSpread: 0.88 },
+  { id: "spring", label: "Vintage Spring", decay: 1.58, damping: 0.36, curve: 2.3, preDelayMs: 6, stereoSpread: 0.7 },
+  { id: "plate", label: "Plate", decay: 1.75, damping: 0.32, curve: 2.5, preDelayMs: 12, stereoSpread: 0.94 },
+  { id: "club", label: "Club / Bar", decay: 1.9, damping: 0.54, curve: 2.6, preDelayMs: 20, stereoSpread: 0.9 },
+  { id: "tunnel", label: "Terowongan", decay: 2.25, damping: 0.42, curve: 2.2, preDelayMs: 28, stereoSpread: 0.96 },
+  { id: "hall", label: "Concert Hall", decay: 2.65, damping: 0.52, curve: 2.4, preDelayMs: 32, stereoSpread: 0.96 },
+  { id: "arena", label: "Stadion / Arena", decay: 3.2, damping: 0.6, curve: 2.25, preDelayMs: 42, stereoSpread: 1.0 },
+  { id: "church", label: "Gereja Batu", decay: 3.65, damping: 0.48, curve: 2.15, preDelayMs: 36, stereoSpread: 0.98 },
+  { id: "cathedral", label: "Cathedral", decay: 4.2, damping: 0.46, curve: 2.05, preDelayMs: 44, stereoSpread: 1.0 },
+  { id: "ethereal", label: "Shimmer Space", decay: 5.0, damping: 0.28, curve: 1.85, preDelayMs: 52, stereoSpread: 1.0 },
 ];
 
 export const METRONOME_SOUNDS: Array<{ id: MetronomeSound; label: string }> = [

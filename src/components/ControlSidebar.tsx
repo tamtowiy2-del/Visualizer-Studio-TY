@@ -14,6 +14,8 @@ import type {
   SidebarTab,
   StudioState,
 } from "../types/studio";
+import type { SavedBrandingPreset } from "../utils/studioStorage";
+import { TAB_RESET_LABELS } from "../utils/tabReset";
 import { AudioEffectsTab } from "./tabs/AudioEffectsTab";
 import { BackgroundTab } from "./tabs/BackgroundTab";
 import { LyricsTab } from "./tabs/LyricsTab";
@@ -60,6 +62,11 @@ interface ControlSidebarProps {
   onVolumeChange: (val: number) => void;
   onToggleMute: () => void;
   onToggleMetronome: () => void;
+  brandingPresets?: SavedBrandingPreset[];
+  onSaveBrandingPreset?: (name: string) => Promise<boolean>;
+  onApplyBrandingPreset?: (id: string) => Promise<void>;
+  onOverwriteBrandingPreset?: (id: string, name: string) => Promise<void>;
+  onDeleteBrandingPreset?: (id: string) => Promise<void>;
 }
 
 const TABS: Array<{ id: SidebarTab; label: string; icon: typeof SlidersHorizontal }> = [
@@ -133,6 +140,11 @@ export function ControlSidebar(props: ControlSidebarProps) {
             onUpdate={props.onUpdate}
             onUploadLogo={props.onUploadLogo}
             onClearLogo={props.onClearLogo}
+            brandingPresets={props.brandingPresets}
+            onSaveBrandingPreset={props.onSaveBrandingPreset}
+            onApplyBrandingPreset={props.onApplyBrandingPreset}
+            onOverwriteBrandingPreset={props.onOverwriteBrandingPreset}
+            onDeleteBrandingPreset={props.onDeleteBrandingPreset}
           />
         )}
 
@@ -184,15 +196,16 @@ export function ControlSidebar(props: ControlSidebarProps) {
         )}
       </div>
 
-      {/* Footer Reset Action */}
+      {/* Footer Reset Action (Scoped to active tab only) */}
       <div className="border-t border-zinc-800/80 bg-[#0d0d11] px-4 py-2.5">
         <button
           type="button"
+          data-testid="reset-active-tab-btn"
           onClick={onReset}
           className="inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-md border border-zinc-800 bg-zinc-950 text-xs font-medium text-zinc-400 transition-colors hover:border-zinc-700 hover:bg-zinc-900 hover:text-zinc-200"
         >
           <RotateCcw className="h-3.5 w-3.5" />
-          <span>Reset Pengaturan</span>
+          <span>Reset Pengaturan {TAB_RESET_LABELS[activeTab]}</span>
         </button>
       </div>
     </aside>

@@ -8,6 +8,8 @@ import type {
   SocialBadgeLayout,
   StudioState,
 } from "../../types/studio";
+import type { SavedBrandingPreset } from "../../utils/studioStorage";
+import { BrandingPresetsSection } from "../BrandingPresetsSection";
 import { CollapsibleSection } from "../CollapsibleSection";
 import { SliderField } from "./VisualTab";
 
@@ -17,6 +19,11 @@ interface TextLogoTabProps {
   onUpdate: (patch: Partial<StudioState>) => void;
   onUploadLogo: (file: File) => void;
   onClearLogo: () => void;
+  brandingPresets?: SavedBrandingPreset[];
+  onSaveBrandingPreset?: (name: string) => Promise<boolean>;
+  onApplyBrandingPreset?: (id: string) => Promise<void>;
+  onOverwriteBrandingPreset?: (id: string, name: string) => Promise<void>;
+  onDeleteBrandingPreset?: (id: string) => Promise<void>;
 }
 
 const LOGO_SHAPES: Array<{ id: LogoShape; label: string }> = [
@@ -38,6 +45,11 @@ export function TextLogoTab({
   onUpdate,
   onUploadLogo,
   onClearLogo,
+  brandingPresets = [],
+  onSaveBrandingPreset,
+  onApplyBrandingPreset,
+  onOverwriteBrandingPreset,
+  onDeleteBrandingPreset,
 }: TextLogoTabProps) {
   const logoInputRef = useRef<HTMLInputElement>(null);
 
@@ -50,6 +62,22 @@ export function TextLogoTab({
 
   return (
     <div className="space-y-3">
+      {/* User-saved Branding Presets (independent from Quick Presets) */}
+      {onSaveBrandingPreset &&
+        onApplyBrandingPreset &&
+        onOverwriteBrandingPreset &&
+        onDeleteBrandingPreset && (
+          <BrandingPresetsSection
+            presets={brandingPresets}
+            currentArtistName={state.artistName}
+            hasCustomLogo={Boolean(logoName)}
+            onSavePreset={onSaveBrandingPreset}
+            onApplyPreset={onApplyBrandingPreset}
+            onOverwritePreset={onOverwriteBrandingPreset}
+            onDeletePreset={onDeleteBrandingPreset}
+          />
+        )}
+
       {/* Song Metadata */}
       <CollapsibleSection
         title="Judul & Metadata"

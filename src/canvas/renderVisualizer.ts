@@ -11,13 +11,16 @@ import {
 } from "../utils/lrc";
 import {
   type BeatMotionTransform,
+  type BeatOnsetState,
   computeBgBeatTransform,
   computeCoverRect,
   computeLogoBeatTransform,
+  createBeatOnsetState,
   ensureReadableTextColor,
   extractBandEnergy,
   rgbaString,
   samplePaletteColor,
+  updateBeatOnsetDetector,
 } from "../utils/visualizerMath";
 import { drawSocialBadgesOnCanvas } from "../utils/socialBadges";
 
@@ -33,13 +36,14 @@ interface Particle {
 }
 
 export interface RenderInput {
-  ctx: CanvasRenderingContext2D;
+  ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
   width: number;
   height: number;
   timeSec: number;
   elapsedSec: number;
   isPlaying: boolean;
   freqData: Uint8Array;
+  beatFreqData?: Uint8Array;
   timeData: Uint8Array;
   state: StudioState;
   lyrics: LyricLine[];
@@ -71,13 +75,10 @@ export class VisualizerRenderer {
   private lastElapsed = 0;
   private lastLyricId = "";
   private lyricChangeElapsed = 0;
-  private bassAvg = 0;
-  private snareAvg = 0;
+  private beatState: BeatOnsetState = createBeatOnsetState();
   private beatImpulse = 0;
   private snareImpulse = 0;
   private beatPolarity = 1;
-  private lastBeatElapsed = -1;
-  private lastSnareElapsed = -1;
   private lastBgBeatMode = "";
   private lastLogoBeatMode = "";
   private previewImpulse = 0;
@@ -166,13 +167,14 @@ export class VisualizerRenderer {
 
   public render(input: RenderInput): void {
     const {
-      ctx,
+      ctx: rawCtx,
       width,
       height,
       timeSec,
       elapsedSec,
       isPlaying,
       freqData,
+      beatFreqData,
       timeData,
       state,
       lyrics,
@@ -180,10 +182,15 @@ export class VisualizerRenderer {
       bgVideoEl,
       logoImageEl,
     } = input;
+    const ctx = rawCtx as CanvasRenderingContext2D;
 
     const dt = Math.max(0.001, Math.min(0.1, elapsedSec - this.lastElapsed || 0.016));
     this.lastElapsed = elapsedSec;
     const scale = Math.min(width, height) / 1080;
+
+    // Prefer dedicated pre-volume low-smoothing beat spectrum for bass/kick reactivity
+    const transientFreq = beatFreqData && beatFreqData.length > 0 ? beatFreqData : freqData;
+    const beatSens = Math.max(0.5, Math.min(2.5, state.beatSensitivity ?? 1.15));
 
     let rawBass = extractBandEnergy(freqData, 0, 0.14, state.bassSensitivity);
     let rawMid = extractBandEnergy(freqData, 0.14, 0.45, 1.0);
@@ -193,10 +200,10 @@ export class VisualizerRenderer {
 
     if (!isPlaying && rawBass < 0.02) {
       const idleWave = 0.5 + 0.5 * Math.sin(elapsedSec * 1.15);
-      rawBass = 0.14 + idleWave * 0.12 * state.bassSensitivity;
-      rawMid = 0.11 + 0.07 * Math.sin(elapsedSec * 0.85 + 1.2);
+      rawBass = 0.08 + idleWave * 0.06 * state.bassSensitivity;
+      rawMid = 0.08 + 0.05 * Math.sin(elapsedSec * 0.85 + 1.2);
       rawVocal = 0.0; // Stay quiet while paused so vocal gate reflects real audio
-      rawTreble = 0.07 + 0.05 * Math.sin(elapsedSec * 1.6 + 2.4);
+      rawTreble = 0.05 + 0.03 * Math.sin(elapsedSec * 1.6 + 2.4);
     }
 
     const alphaSmooth = Math.max(0.05, 1 - state.smoothing * 0.92);
@@ -205,13 +212,6 @@ export class VisualizerRenderer {
     this.smoothMid += (rawMid - this.smoothMid) * alphaSmooth;
     this.smoothVocal += (rawVocal - this.smoothVocal) * vocalSmooth;
     this.smoothTreble += (rawTreble - this.smoothTreble) * alphaSmooth;
-
-    // Real-time adaptive dual-band kick + snare onset detector scaled by beatSensitivity
-    const beatSens = Math.max(0.5, Math.min(2.5, state.beatSensitivity ?? 1.15));
-    const rawSubBass = extractBandEnergy(freqData, 0, 0.068, state.bassSensitivity * (0.85 + beatSens * 0.35));
-    const rawPunchBass = extractBandEnergy(freqData, 0.02, 0.14, state.bassSensitivity * (0.75 + beatSens * 0.25));
-    const rawKickCombined = Math.max(rawSubBass, rawPunchBass * 0.92);
-    const rawSnare = extractBandEnergy(freqData, 0.14, 0.36, 1.0 * (0.75 + beatSens * 0.32));
 
     const effectiveBgBeatMode = state.bassPulseBackground
       ? (state.bgBeatMotion || "pulse")
@@ -224,66 +224,61 @@ export class VisualizerRenderer {
     if (effectiveBgBeatMode !== this.lastBgBeatMode) {
       if (this.lastBgBeatMode !== "" && effectiveBgBeatMode !== "none") {
         this.previewImpulse = 0.95;
-        this.beatPolarity = -this.beatPolarity;
+        this.beatState.beatPolarity = -this.beatState.beatPolarity;
       }
       this.lastBgBeatMode = effectiveBgBeatMode;
     }
     if (effectiveLogoBeatMode !== this.lastLogoBeatMode) {
       if (this.lastLogoBeatMode !== "" && effectiveLogoBeatMode !== "none") {
         this.previewImpulse = 0.95;
-        this.beatPolarity = -this.beatPolarity;
+        this.beatState.beatPolarity = -this.beatState.beatPolarity;
       }
       this.lastLogoBeatMode = effectiveLogoBeatMode;
     }
 
-    if (isPlaying && rawKickCombined > 0.01) {
-      this.bassAvg = this.bassAvg === 0 ? rawKickCombined * 0.68 : this.bassAvg * 0.85 + rawKickCombined * 0.15;
-      const thresholdFactor = Math.max(1.03, 1.18 - beatSens * 0.075);
-      const threshold = Math.max(0.11, this.bassAvg * thresholdFactor + 0.015 / beatSens);
-      const sinceLast = elapsedSec - this.lastBeatElapsed;
-      if (rawKickCombined > threshold && sinceLast >= 0.14) {
-        const hitStrength = Math.min(1, (0.58 + (rawKickCombined - this.bassAvg) * 2.8) * (0.75 + beatSens * 0.28));
-        this.beatImpulse = Math.max(this.beatImpulse, hitStrength);
-        this.beatPolarity = -this.beatPolarity;
-        this.lastBeatElapsed = elapsedSec;
-        if (state.visualizerMode === "jedag_jedug" || state.visualizerMode === "particles") {
-          this.shockwaves.push({
-            radius: 0.18,
-            alpha: Math.min(0.95, 0.55 + hitStrength * 0.4),
-            color: this.beatPolarity > 0 ? state.colorPrimary : state.colorSecondary,
-            width: Math.max(2, 3 + hitStrength * 5),
-          });
-          if (this.shockwaves.length > 8) this.shockwaves.shift();
-        }
-      }
+    // Real-time adaptive dual-EMA + spectral-flux kick/snare detector
+    // Uses transientFreq (pre-volume, smoothing=0.2) so high visualizer smoothing or low speaker volume never freezes beat motion
+    const onset = updateBeatOnsetDetector(this.beatState, transientFreq, {
+      isPlaying,
+      dt,
+      elapsedSec,
+      beatSensitivity: beatSens,
+      bassSensitivity: state.bassSensitivity,
+    });
 
-      // Secondary snare/clap onset for crisper micro-reaction
-      this.snareAvg = this.snareAvg === 0 ? rawSnare * 0.72 : this.snareAvg * 0.88 + rawSnare * 0.12;
-      const snareThresh = Math.max(0.14, this.snareAvg * (1.22 - beatSens * 0.07) + 0.02);
-      if (rawSnare > snareThresh && elapsedSec - this.lastSnareElapsed >= 0.12) {
-        this.snareImpulse = Math.max(this.snareImpulse, Math.min(1, 0.45 + (rawSnare - this.snareAvg) * 2.2));
-        this.lastSnareElapsed = elapsedSec;
-      }
-    } else if (!isPlaying) {
-      this.bassAvg *= 0.92;
-      this.snareAvg *= 0.92;
+    this.beatImpulse = this.beatState.beatImpulse;
+    this.snareImpulse = this.beatState.snareImpulse;
+    this.beatPolarity = this.beatState.beatPolarity;
+
+    if (onset.beatTriggered && (state.visualizerMode === "jedag_jedug" || state.visualizerMode === "particles")) {
+      this.shockwaves.push({
+        radius: 0.18,
+        alpha: Math.min(0.95, 0.55 + this.beatImpulse * 0.4),
+        color: this.beatPolarity > 0 ? state.colorPrimary : state.colorSecondary,
+        width: Math.max(2, 3 + this.beatImpulse * 5),
+      });
+      if (this.shockwaves.length > 8) this.shockwaves.shift();
     }
 
-    this.beatImpulse *= Math.exp(-dt * 7.8);
-    if (this.beatImpulse < 0.002) this.beatImpulse = 0;
     this.previewImpulse *= Math.exp(-dt * 3.8);
     if (this.previewImpulse < 0.002) this.previewImpulse = 0;
-    this.snareImpulse *= Math.exp(-dt * 11.5);
-    if (this.snareImpulse < 0.002) this.snareImpulse = 0;
 
-    // Gentle idle heartbeat while paused if motion is enabled so users can preview styles immediately
+    // Subtle idle breath when paused so active playback is unmistakably stronger and locked to music
+    const pausedPreviewImpulse =
+      !isPlaying && (effectiveBgBeatMode !== "none" || effectiveLogoBeatMode !== "none")
+        ? Math.pow(Math.max(0, Math.sin(elapsedSec * 2.6)), 16) * 0.16
+        : 0;
+
     const combinedImpulse = Math.max(
       this.beatImpulse,
+      this.snareImpulse * 0.48,
       this.previewImpulse,
-      !isPlaying && (effectiveBgBeatMode !== "none" || effectiveLogoBeatMode !== "none")
-        ? Math.pow(Math.max(0, Math.sin(elapsedSec * 3.0)), 14) * 0.42
-        : 0
+      pausedPreviewImpulse
     );
+
+    const bassForBeat = isPlaying
+      ? Math.max(this.smoothBass, onset.bassPulse)
+      : this.smoothBass * 0.45;
 
     // Advance expanding shockwaves
     for (let i = this.shockwaves.length - 1; i >= 0; i--) {
@@ -295,12 +290,12 @@ export class VisualizerRenderer {
       }
     }
 
-    const beatIntensity = (state.beatMotionIntensity ?? 1.0) * (0.72 + beatSens * 0.34);
+    const beatIntensity = (state.beatMotionIntensity ?? 1.0) * (0.76 + beatSens * 0.36);
 
     this.activeBgBeat = computeBgBeatTransform(
       effectiveBgBeatMode,
       combinedImpulse,
-      this.smoothBass,
+      bassForBeat,
       this.beatPolarity,
       state.bassPulseStrength,
       beatIntensity,
@@ -311,11 +306,12 @@ export class VisualizerRenderer {
     this.activeLogoBeat = computeLogoBeatTransform(
       effectiveLogoBeatMode,
       combinedImpulse,
-      this.smoothBass,
+      bassForBeat,
       this.beatPolarity,
       state.bassPulseStrength,
       beatIntensity,
-      scale
+      scale,
+      elapsedSec
     );
 
     const bgPulseScale = this.activeBgBeat.scale;
@@ -443,6 +439,12 @@ export class VisualizerRenderer {
       case "prism_tunnel":
         this.drawPrismTunnel({ ctx, centerX, centerY, baseRadius, scale, elapsedSec, state });
         break;
+      case "kaleidoscope":
+        this.drawKaleidoscope({ ctx, centerX, centerY, baseRadius, scale, elapsedSec, spectrum, state });
+        break;
+      case "frequency_dna":
+        this.drawFrequencyDna({ ctx, width, centerY, scale, elapsedSec, spectrum, state });
+        break;
       case "vinyl":
         this.vinylAngle += dt * (isPlaying ? 0.58 + this.smoothBass * 0.35 : 0.18);
         this.drawVinylRing({
@@ -477,7 +479,7 @@ export class VisualizerRenderer {
         break;
     }
 
-    // 3b. Unified Center Logo & Emblem overlay (visible across ALL 13 visualizer modes)
+    // 3b. Unified Center Logo & Emblem overlay (visible across ALL 15 visualizer modes)
     if (
       state.logoPlacement === "center" &&
       (Boolean(logoImageEl && logoImageEl.complete && logoImageEl.naturalWidth > 0) ||
@@ -1681,6 +1683,170 @@ export class VisualizerRenderer {
     ctx.restore();
   }
 
+  private drawKaleidoscope(params: {
+    ctx: CanvasRenderingContext2D;
+    centerX: number;
+    centerY: number;
+    baseRadius: number;
+    scale: number;
+    elapsedSec: number;
+    spectrum: Float32Array;
+    state: StudioState;
+  }): void {
+    const { ctx, centerX, centerY, baseRadius, scale, elapsedSec, spectrum, state } = params;
+    const symmetry = 8;
+    const stepAngle = (Math.PI * 2) / symmetry;
+    const spin = elapsedSec * (0.16 + this.smoothBass * 0.12);
+    const pulseR = baseRadius * (0.9 + this.smoothBass * 0.2 + this.beatImpulse * 0.1);
+    const rings = 2;
+
+    ctx.save();
+    ctx.translate(centerX, centerY);
+
+    if (state.glowIntensity > 0.08) {
+      const aura = ctx.createRadialGradient(0, 0, pulseR * 0.2, 0, 0, pulseR * 1.9);
+      aura.addColorStop(0, rgbaString(state.colorPrimary, state.glowIntensity * 0.24));
+      aura.addColorStop(0.55, rgbaString(state.colorSecondary, state.glowIntensity * 0.12));
+      aura.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.fillStyle = aura;
+      ctx.beginPath();
+      ctx.arc(0, 0, pulseR * 1.9, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    for (let ring = 0; ring < rings; ring += 1) {
+      const dir = ring === 0 ? 1 : -1;
+      const rScale = ring === 0 ? 1.0 : 1.38;
+      ctx.save();
+      ctx.rotate(spin * dir + ring * (stepAngle * 0.5));
+      for (let s = 0; s < symmetry; s += 1) {
+        ctx.save();
+        ctx.rotate(s * stepAngle);
+        const samples = 14;
+        for (let mirror = -1; mirror <= 1; mirror += 2) {
+          ctx.beginPath();
+          for (let i = 0; i <= samples; i += 1) {
+            const u = i / samples;
+            const specIdx = Math.min(spectrum.length - 1, Math.floor(u * (spectrum.length * 0.75)));
+            const energy = spectrum[specIdx] ?? 0;
+            const angle = mirror * u * (stepAngle * 0.48);
+            const r = pulseR * rScale * (0.42 + u * 0.55) + energy * baseRadius * (ring === 0 ? 0.52 : 0.42);
+            const x = Math.cos(angle) * r;
+            const y = Math.sin(angle) * r;
+            if (i === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+          }
+          const col = samplePaletteColor(
+            (s / symmetry + ring * 0.35) % 1,
+            state.colorMode,
+            state.colorPrimary,
+            state.colorSecondary,
+            state.colorTertiary,
+            elapsedSec * 0.25
+          );
+          ctx.strokeStyle = col;
+          ctx.lineWidth = Math.max(1.3, (state.barThickness * (ring === 0 ? 0.95 : 0.65)) * scale);
+          ctx.globalAlpha = ring === 0 ? 0.92 : 0.58;
+          ctx.stroke();
+
+          if (ring === 0) {
+            ctx.fillStyle = col;
+            ctx.globalAlpha = 0.08 + this.smoothBass * 0.1;
+            ctx.fill();
+          }
+        }
+        ctx.restore();
+      }
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
+  private drawFrequencyDna(params: {
+    ctx: CanvasRenderingContext2D;
+    width: number;
+    centerY: number;
+    scale: number;
+    elapsedSec: number;
+    spectrum: Float32Array;
+    state: StudioState;
+  }): void {
+    const { ctx, width, centerY, scale, elapsedSec, spectrum, state } = params;
+    const spanW = width * 0.8;
+    const startX = (width - spanW) * 0.5;
+    const nodes = 44;
+    const ampBase = (78 + this.smoothBass * 70 + this.beatImpulse * 28) * scale;
+    const phase = elapsedSec * (1.8 + this.smoothMid * 0.9);
+
+    ctx.save();
+    // Draw connecting frequency rungs first
+    for (let i = 0; i < nodes; i += 1) {
+      const t = i / (nodes - 1);
+      const specIdx = Math.min(spectrum.length - 1, Math.floor(Math.abs(t - 0.5) * 2 * (spectrum.length - 1)));
+      const energy = spectrum[specIdx] ?? 0;
+      const env = 0.35 + 0.65 * Math.sin(t * Math.PI);
+      const theta = t * Math.PI * 5.2 + phase;
+      const amp = (ampBase + energy * 95 * scale) * env;
+      const x = startX + t * spanW;
+      const y1 = centerY + Math.sin(theta) * amp;
+      const y2 = centerY - Math.sin(theta) * amp;
+      const depth = 0.4 + 0.6 * (0.5 + 0.5 * Math.cos(theta));
+
+      const color = samplePaletteColor(
+        t,
+        state.colorMode,
+        state.colorPrimary,
+        state.colorSecondary,
+        state.colorTertiary,
+        elapsedSec * 0.35
+      );
+      ctx.strokeStyle = color;
+      ctx.globalAlpha = (0.25 + energy * 0.5) * depth;
+      ctx.lineWidth = Math.max(1.2, state.barThickness * scale * 0.65);
+      ctx.beginPath();
+      ctx.moveTo(x, y1);
+      ctx.lineTo(x, y2);
+      ctx.stroke();
+
+      // Strand nodes
+      const dotR = Math.max(2.2, (3.2 + energy * 5.5) * scale * (0.75 + depth * 0.4));
+      ctx.fillStyle = color;
+      ctx.globalAlpha = 0.9 * depth;
+      ctx.beginPath();
+      ctx.arc(x, y1, dotR, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = state.colorSecondary;
+      ctx.globalAlpha = 0.85 * (1.15 - depth * 0.5);
+      ctx.beginPath();
+      ctx.arc(x, y2, dotR * 0.92, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Two smooth intertwined backbone curves
+    for (let strand = 0; strand < 2; strand += 1) {
+      const sign = strand === 0 ? 1 : -1;
+      ctx.beginPath();
+      for (let i = 0; i < nodes; i += 1) {
+        const t = i / (nodes - 1);
+        const specIdx = Math.min(spectrum.length - 1, Math.floor(Math.abs(t - 0.5) * 2 * (spectrum.length - 1)));
+        const energy = spectrum[specIdx] ?? 0;
+        const env = 0.35 + 0.65 * Math.sin(t * Math.PI);
+        const theta = t * Math.PI * 5.2 + phase;
+        const amp = (ampBase + energy * 95 * scale) * env;
+        const x = startX + t * spanW;
+        const y = centerY + sign * Math.sin(theta) * amp;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.strokeStyle = strand === 0 ? state.colorPrimary : state.colorSecondary;
+      ctx.globalAlpha = 0.72;
+      ctx.lineWidth = Math.max(1.5, state.barThickness * scale * 0.85);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   private drawVinylRing(params: {
     ctx: CanvasRenderingContext2D;
     centerX: number;
@@ -2065,7 +2231,13 @@ export class VisualizerRenderer {
           .map((w) => w[0]?.toUpperCase() ?? "")
           .join("") || "TY";
 
-      ctx.fillStyle = rgbaString(state.titleColor || "#f8fafc", 0.92);
+      const monogramInk = ensureReadableTextColor(
+        state.titleColor || "#f8fafc",
+        state.themeMode === "light",
+        "#0f172a",
+        "#f8fafc"
+      );
+      ctx.fillStyle = rgbaString(monogramInk, 0.92);
       ctx.font = `500 ${Math.round(innerR * 0.5)}px ${getFontFamily(state.titleFont)}`;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
@@ -2149,10 +2321,15 @@ export class VisualizerRenderer {
       state.visualizerMode === "wave" ||
       state.visualizerMode === "silk_ribbon" ||
       state.visualizerMode === "mirror_horizon" ||
+      state.visualizerMode === "frequency_dna" ||
       state.visualizerMode === "particles"
     ) {
       baseY = centerY + height * 0.2;
-    } else if (state.visualizerMode === "orbit_rings" || state.visualizerMode === "prism_tunnel") {
+    } else if (
+      state.visualizerMode === "orbit_rings" ||
+      state.visualizerMode === "prism_tunnel" ||
+      state.visualizerMode === "kaleidoscope"
+    ) {
       baseY = centerY + baseRadius + 150 * scale;
     }
     baseY = Math.max(height * 0.14, Math.min(height * 0.81, baseY + offsetPx));
@@ -2547,6 +2724,86 @@ export class VisualizerRenderer {
       return;
     }
 
+    // MULTI-LINE BOTTOM-TO-TOP SCROLLING MODES (Teleprompter & Cinema Credit Roll)
+    if (state.lyricAnimation === "scroll_up" || state.lyricAnimation === "credit_roll") {
+      const isCredit = state.lyricAnimation === "credit_roll";
+      const anchorY =
+        state.lyricPosition === "top"
+          ? height * (isPortrait ? 0.22 : 0.2)
+          : state.lyricPosition === "center"
+            ? height * 0.52
+            : height * (isPortrait ? 0.78 : 0.8);
+      const rowStep = Math.round(fontPx * (isCredit ? 1.7 : 1.55));
+      const clipTop = Math.max(0, anchorY - rowStep * (isCredit ? 2.8 : 2.1));
+      const clipBottom = Math.min(height, anchorY + rowStep * (isCredit ? 2.4 : 2.1));
+      const highlightHex = state.karaokeHighlightColor || state.colorPrimary;
+
+      // Smooth fractional scroll position between active line start and next line start
+      const curStart = activeLine.time;
+      const nextStart =
+        resolvedIdx + 1 < lyrics.length ? lyrics[resolvedIdx + 1].time : lineEnd + 1.2;
+      const span = Math.max(0.4, nextStart - curStart);
+      const segProgress = Math.max(0, Math.min(1, (timeSec - curStart) / span));
+      // Scroll gently upward during the final 35% of line duration (teleprompter) or continuously (credit roll)
+      const smoothScroll = isCredit
+        ? segProgress
+        : segProgress < 0.65
+          ? segProgress * 0.28
+          : 0.182 + ((segProgress - 0.65) / 0.35) * 0.818;
+
+      if (state.lyricBackdropOpacity > 0.01) {
+        const boxW = Math.min(width * 0.9, Math.max(width * 0.56, 780 * scale));
+        const boxH = clipBottom - clipTop;
+        ctx.save();
+        ctx.globalAlpha = fadeOutFactor * state.lyricBackdropOpacity;
+        ctx.fillStyle = backdropIsLight ? "#f8fafc" : "#09090b";
+        this.roundRect(ctx, width / 2 - boxW / 2, clipTop, boxW, boxH, 18 * scale);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, clipTop, width, Math.max(10, clipBottom - clipTop));
+      ctx.clip();
+      ctx.textAlign = "center";
+
+      const rangeStart = Math.max(0, resolvedIdx - 2);
+      const rangeEnd = Math.min(lyrics.length - 1, resolvedIdx + 3);
+      for (let idx = rangeStart; idx <= rangeEnd; idx += 1) {
+        const lineObj = lyrics[idx];
+        const text = lineObj.text.split(/\r?\n/)[0]?.trim() || "";
+        if (!text) continue;
+
+        const rel = idx - resolvedIdx - smoothScroll;
+        const ly = anchorY + rel * rowStep;
+        if (ly < clipTop - fontPx || ly > clipBottom + fontPx) continue;
+
+        const distFromFocus = Math.abs(ly - anchorY) / Math.max(1, rowStep * (isCredit ? 2.4 : 1.9));
+        const edgeFade = Math.max(0, Math.min(1, 1 - Math.pow(distFromFocus, 1.45)));
+        const isCurrent = idx === resolvedIdx;
+        const lineFontPx = Math.round(fontPx * (isCurrent ? 1.06 : isCredit ? 0.88 : 0.82));
+        ctx.font = `${stylePrefix}${isCurrent ? 600 : 400} ${lineFontPx}px ${fontFamily}`;
+
+        ctx.globalAlpha = Math.max(0.02, edgeFade * (isCurrent ? 1 : 0.56) * fadeOutFactor);
+        ctx.fillStyle = lyricShadowColor;
+        ctx.fillText(text, width / 2, ly + 2 * scale, maxTextWidth);
+
+        if (isCurrent) {
+          ctx.fillStyle = rgbaString(highlightHex, 0.34);
+          ctx.fillText(text, width / 2, ly - 1 * scale, maxTextWidth);
+          ctx.fillStyle = resolvedLyricColor;
+        } else {
+          ctx.fillStyle = resolvedLyricColor;
+        }
+        ctx.fillText(text, width / 2, ly, maxTextWidth);
+      }
+
+      ctx.restore();
+      ctx.restore();
+      return;
+    }
+
     let offsetX = 0;
     let offsetY = 0;
     let alpha = eased * fadeOutFactor;
@@ -2559,6 +2816,16 @@ export class VisualizerRenderer {
       offsetY = -(1 - eased) * 26 * scale;
     } else if (state.lyricAnimation === "slide_left") {
       offsetX = (1 - eased) * 56 * scale;
+    } else if (state.lyricAnimation === "slide_right") {
+      offsetX = -(1 - eased) * 56 * scale;
+    } else if (state.lyricAnimation === "elastic_drop") {
+      const p = transitionProgress;
+      const spring =
+        p >= 1
+          ? 1
+          : 1 - Math.exp(-6.5 * p) * Math.cos(p * Math.PI * 3.2);
+      offsetY = -(1 - spring) * 52 * scale;
+      scaleY = 1 + (1 - p) * Math.sin(p * Math.PI * 4) * 0.14;
     } else if (state.lyricAnimation === "glow") {
       alpha = (0.3 + eased * 0.7 + vocalBoost * 0.14) * fadeOutFactor;
     } else if (state.lyricAnimation === "blur_reveal") {
@@ -2611,16 +2878,31 @@ export class VisualizerRenderer {
         ctx.fillText(line, lx - jx, ly);
         ctx.fillStyle = "rgba(0, 242, 255, 0.72)";
         ctx.fillText(line, lx + jx, ly);
+        ctx.fillStyle = resolvedLyricColor;
+        ctx.fillText(line, lx, ly);
+      } else if (state.lyricAnimation === "spotlight_sweep") {
+        const lw = Math.max(40, ctx.measureText(line).width);
+        const sweepX = lx - lw * 0.65 + (lineProgress * lw * 1.3);
+        const sweepGrad = ctx.createLinearGradient(sweepX - lw * 0.35, ly, sweepX + lw * 0.35, ly);
+        sweepGrad.addColorStop(0, rgbaString(resolvedLyricColor, 0.45));
+        sweepGrad.addColorStop(0.5, state.karaokeHighlightColor || "#ffffff");
+        sweepGrad.addColorStop(1, rgbaString(resolvedLyricColor, 0.45));
+        ctx.fillStyle = lyricShadowColor;
+        ctx.fillText(line, lx, ly + 2 * scale);
+        ctx.fillStyle = sweepGrad;
+        ctx.fillText(line, lx, ly);
       } else if (state.lyricAnimation === "glow" || state.lyricAnimation === "neon_flicker") {
         ctx.fillStyle = rgbaString(state.colorPrimary, 0.3 + vocalBoost * 0.25);
         ctx.fillText(line, lx, ly + 1.5 * scale);
         ctx.fillText(line, lx, ly - 1 * scale);
+        ctx.fillStyle = resolvedLyricColor;
+        ctx.fillText(line, lx, ly);
       } else {
         ctx.fillStyle = lyricShadowColor;
         ctx.fillText(line, lx, ly + 2 * scale);
+        ctx.fillStyle = resolvedLyricColor;
+        ctx.fillText(line, lx, ly);
       }
-      ctx.fillStyle = resolvedLyricColor;
-      ctx.fillText(line, lx, ly);
     });
 
     ctx.filter = "none";

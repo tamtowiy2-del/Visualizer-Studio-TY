@@ -3,9 +3,12 @@ import {
   AudioLines,
   BookOpen,
   Download,
+  FolderOpen,
   Image as ImageIcon,
   Keyboard,
   Palette,
+  RotateCcw,
+  Scissors,
   Search,
   Share2,
   Sliders,
@@ -13,6 +16,7 @@ import {
   Sparkles,
   Subtitles,
   Type,
+  Waves,
   X,
 } from "lucide-react";
 
@@ -27,6 +31,7 @@ interface GuideSection {
   icon: typeof BookOpen;
   summary: string;
   steps: string[];
+  tip?: string;
 }
 
 const GUIDE_SECTIONS: GuideSection[] = [
@@ -34,131 +39,168 @@ const GUIDE_SECTIONS: GuideSection[] = [
     id: "mulai",
     title: "Mulai Cepat",
     icon: Sparkles,
-    summary: "Langkah singkat dari unggah lagu hingga ekspor video siap upload.",
+    summary: "Alur lengkap dari impor lagu hingga video siap diunggah ke media sosial.",
     steps: [
-      "Klik tombol Audio di bilah atas untuk mengimpor file lagu (MP3, WAV, M4A, OGG).",
-      "Klik tombol Lirik (opsional) untuk mengimpor file .LRC atau gunakan Transkripsi Otomatis AI di tab Lirik.",
-      "Pilih tampilan favorit dari 15 Quick Presets di tab Visual untuk hasil instan.",
-      "Atur rasio video (16:9 YouTube, 9:16 TikTok/Reels, atau 1:1 Feed) di bilah atas.",
-      "Tekan Export di bilah atas untuk merekam dan otomatis mengunduh video MP4 ke perangkat Anda.",
+      "Klik tombol Audio di bilah atas untuk mengimpor lagu (MP3, WAV, M4A, OGG).",
+      "Klik tombol Lirik (opsional) untuk mengimpor file .LRC / .TXT, atau gunakan Transkripsi Otomatis AI di tab Lirik.",
+      "Pilih salah satu dari 19 Quick Presets di tab Visual untuk langsung mendapatkan komposisi sinematik.",
+      "Tentukan rasio video di bilah atas: 16:9 (YouTube Landscape), 9:16 (TikTok / Reels / Shorts), atau 1:1 (Feed Instagram / Facebook).",
+      "Gunakan Audio Trimming atau Auto Highlight di bawah pratinjau jika hanya ingin mengekspor bagian terbaik (mis. reff/drop 15, 30, atau 60 detik).",
+      "Klik Export di bilah atas untuk memilih resolusi, FPS, mode render (Cepat atau Real-Time), atau Batch Export multi-rasio.",
     ],
+    tip: "Tekan Space kapan saja untuk memutar/menjeda lagu sambil melihat perubahan visual secara langsung di kanvas.",
   },
   {
     id: "visual",
-    title: "Mode Visualizer & 15 Partikel",
+    title: "Tab Visual (19 Presets & 15 Mode)",
     icon: AudioLines,
-    summary: "Ubah bentuk spektrum audio, warna, dan partikel animasi reaktif musik.",
+    summary: "Atur gaya siap pakai, bentuk spektrum reaktif audio, lapisan partikel, dan palet warna.",
     steps: [
-      "Pilih dari 13 mode visualizer termasuk Jedag Jedug (Beat Drop), Radial Spectrum, Mirror Horizon, Silk Ribbon, LED Matrix, hingga Vinyl.",
-      "Aktifkan satu dari 15 animasi partikel (Ambient Dust, Embers, Snow, Stars, Fireflies, Rain, Burst, Aurora Orbs, Petals, Bubbles, Confetti, Sparks, Musical Notes, Digital Rain, Nebula Dust).",
-      "Aktifkan 'Warna Partikel Ikuti Tema' agar warna partikel otomatis serasi dengan warna aksen studio pilihan Anda.",
-      "Gunakan sub-menu (accordion) untuk membuka/menutup bagian pengaturan agar layar tetap rapi.",
+      "Quick Presets (19 gaya): Mencakup Melancholic Slow Rock, Jedag Jedug Viral, Neon Club, EDM Festival Kick, Classic Vinyl, Lo-Fi Night Rain, Cyberpunk Neon, Dark Trap Bass, Acoustic Cafe Warm, Synthwave Retro 80s, Chillhop Sunset, Epic Orchestral Gold, Midnight Jazz Club, Phonk Drift Red, Aurora Ballad Scroll, Mandala Zen Gold, Bioluminescent DNA, Cinema Noir Klasik, dan Minimalist Studio.",
+      "Mode Visualizer (15 mode): Jedag Jedug (Beat Drop), Radial + Ambient Dust, Radial Spectrum, Linear Audio Bars, Mirror Horizon, Dual Soundwave, Silk Ribbon, Orbit Rings, LED Equalizer, Pulse Sphere 3D, Prism Tunnel, Kaleidoscope Mandala, DNA Helix Wave, Particle Burst, dan Glowing Ring / Vinyl.",
+      "Partikel Animasi (15 jenis + Tanpa Partikel): Ambient Dust, Rising Embers, Snowfall, Starfield, Firefly Bokeh, Cinematic Rain, Radial Burst, Aurora Orbs, Falling Petals, Neon Bubbles, Stage Confetti, Electric Sparks, Musical Notes, Digital Rain, dan Nebula Dust.",
+      "Warna Partikel Ikuti Tema: Jika diaktifkan, warna partikel otomatis mengikuti warna aksen studio pilihan Anda.",
+      "Skema Warna Spektrum: Pilih mode Solid, Gradien 2-Warna, Gradien 3-Warna, atau Rainbow dengan color picker bebas.",
+      "Detail Spektrum: Atur Outer Glow / Bloom, Ketebalan Garis/Batang, Radius Lingkaran (untuk mode melingkar/radial/mandala), serta Mode Cermin pada Linear Audio Bars.",
     ],
   },
   {
     id: "background",
-    title: "Background Sinematik & Efek",
+    title: "Tab Background (Foto, Gradien & Video)",
     icon: ImageIcon,
-    summary: "Gunakan 10 foto sinematik, 11 gradien studio, atau foto/video Anda sendiri.",
+    summary: "Kelola latar belakang agar spektrum, logo, dan lirik selalu kontras dan sinematik.",
     steps: [
-      "Tersedia 10 pilihan foto sinematik HD (termasuk Kota Neon Hujan, Gurun Senja, dan Konser Arena) serta 11 gradien atmosferik.",
-      "Anda juga dapat mengunggah foto atau video latar kustom dari perangkat Anda.",
-      "Atur Kecerahan, Blur, Vignette, Film Grain, dan gerakan lambat Ken Burns agar visualizer dan lirik tetap mudah dibaca.",
+      "10 Foto Sinematik HD bawaan: Danau Senja, Studio Bokeh, Panggung Sorot, Hujan Malam, Nebula Kosmik, Hutan Kabut, Laut Rembulan, Kota Neon Hujan, Gurun Senja, dan Konser Arena.",
+      "11 Gradien Atmosferik studio: Senja Malam, Aurora Gelap, Obsidian Minimal, Bara Amber Gelap, Merah Beludru, Zamrud Misteri, Indigo Royal, Senja Rose Gold, Neon Cyber Violet, Kabut Arktik, dan Film Sepia Klasik.",
+      "Upload Kustom: Anda dapat mengunggah gambar (JPG/PNG/WebP) atau video loop (MP4/WebM) dari perangkat sendiri. Gunakan tombol Hapus Media untuk kembali ke preset.",
+      "Pencahayaan & Optik: Atur Kecerahan (%), Blur Latar (px), Vignette tepi gelap, dan Film Grain tekstur analog.",
+      "Gerakan Halus (Ken Burns): Memberikan efek zoom & geser lambat sinematik agar latar statis terasa hidup.",
     ],
+    tip: "Untuk video lirik yang mudah dibaca, gunakan Kecerahan 50–70% dan Blur 3–6 px.",
   },
   {
-    id: "logo",
-    title: "Teks, Logo Default & Media Sosial",
+    id: "text",
+    title: "Tab Teks, Logo & Preset Branding",
     icon: Type,
-    summary: "Kustomisasi tipografi (25 font), emblem logo TY, dan akun sosmed di pojok kiri atas video.",
+    summary: "Identitas visual TY MUSIC STUDIO, tipografi 25 font, badge media sosial, dan branding tersimpan.",
     steps: [
-      "Tersedia 25 pilihan font huruf (Serif, Sans-Serif, Script/Kaligrafi, Display, hingga Mono) untuk judul dan lirik.",
-      "Logo default studio menggunakan monogram TY metalik. Anda dapat menggantinya dengan logo sendiri dan mengatur bentuk (Lingkaran, Persegi, Asli) serta ukuran.",
-      "Aktifkan 'Tampilkan Emblem Tengah' agar logo tetap muncul pada semua mode visualizer.",
-      "Masukkan username Instagram, TikTok, Facebook, dan YouTube agar ikon dan nama akun muncul otomatis di pojok kiri atas video.",
+      "Metadata Lagu: Edit Judul Lagu, Nama Artis (default TY MUSIC STUDIO), dan Watermark. Sesuaikan Posisi Vertikal Teks, Ukuran, Warna, Letter Spacing, serta tampil/sembunyi.",
+      "25 Pilihan Font: Meliputi kategori Serif (Playfair, Cinzel, Cormorant, Fraunces, Lora, Merriweather), Sans-Serif (Plus Jakarta, Montserrat, Poppins, Raleway, Inter, Space Grotesk, Syne), Script/Kaligrafi (Caveat, Dancing Script, Satisfy, Great Vibes, Pacifico, Permanent Marker), Display (Oswald, Bebas Neue, Abril, Bungee, Righteous), dan Mono (JetBrains Mono).",
+      "Logo & Emblem Tengah: Menggunakan logo monogram TY metalik sebagai default. Anda bisa mengunggah logo kustom, memilih posisi (Tengah, Kiri Atas, Kanan Atas, Kanan Bawah), bentuk (Lingkaran, Persegi, Asli), ukuran, dan warna pendaran (Glow).",
+      "Tampilkan Emblem Tengah: Pastikan aktif agar logo/monogram tetap tampil di semua 15 mode visualizer.",
+      "Badge Media Sosial: Isi username Instagram, TikTok, Facebook, dan YouTube agar ikon akun tampil otomatis di pojok kiri atas video. Pilih tata letak Susun (Vertikal) atau Baris (Horizontal) serta ukurannya.",
+      "Preset Branding (Tersimpan): Simpan kombinasi identitas merek Anda (nama artis, logo, watermark, font, warna, badge sosmed) terpisah dari Quick Presets agar mudah dipakai ulang di banyak proyek lagu.",
     ],
   },
   {
-    id: "lirik",
-    title: "Lirik, AI Auto-Sync & Latar Lirik",
+    id: "lyrics",
+    title: "Tab Lirik & Karaoke (20 Animasi)",
     icon: Subtitles,
-    summary: "Tampilkan lirik per baris kalimat mengikuti suara penyanyi dengan 15 animasi transisi.",
+    summary: "Sinkronisasi lirik presisi per baris maupun per kata dengan tampilan scroll dari bawah ke atas.",
     steps: [
-      "Gunakan Transkripsi Otomatis AI untuk mendeteksi kalimat lirik per baris dari lagu yang diunggah.",
-      "Ukuran Huruf Lirik dapat diatur dari 18 px hingga 75 px agar terbaca jelas di HP maupun layar besar.",
-      "Pilih 15 animasi transisi lirik (Karaoke, Soft Glow, Fade, Slide Up/Down/Side, Typewriter, Blur Reveal, Scale Pulse, Zoom In-Out, Wave Bounce, 3D Flip, Neon Flicker, RGB Glitch, Center Split).",
-      "Pada bagian Latar Lirik, pilih latar Gelap atau Terang dan atur opasitas pelat belakang agar kontras sempurna.",
-      "Aktifkan 'Sembunyikan Sebelum Vokal' agar lirik hanya muncul tepat saat penyanyi mulai menyanyi.",
+      "AI Auto-Sync: Unggah lagu lalu jalankan Transkripsi Otomatis (deteksi teks + waktu) atau Guided Sync (sinkronkan lirik teks yang sudah Anda tempelkan). Opsi Enhanced LRC menambahkan timestamp per kata.",
+      "Impor & Edit Manual: Gunakan tampilan Per Baris untuk mengedit teks, geser waktu per baris (-/+ detik), Tap-to-Sync mengikuti lagu yang sedang diputar, lompat langsung ke baris, atau geser semua timestamp sekaligus (-1.0s / +1.0s).",
+      "Kode .LRC & Unduh: Beralih ke tampilan Kode .LRC untuk mengedit mentah atau klik Unduh .LRC untuk menyimpan file lirik hasil sinkronisasi.",
+      "20 Animasi Transisi Lirik: Karaoke, Scroll Naik (teleprompter bawah ke atas), Kredit Film (guliran kontinu multi-baris bawah ke atas), Soft Glow, Fade In, Slide Up, Slide Down, Slide Kiri, Slide Kanan, Typewriter, Blur Reveal, Scale Pulse, Zoom In-Out, Wave Bounce, Elastic Drop, 3D Flip, Neon Flicker, RGB Glitch, Center Split, dan Sorot Cahaya.",
+      "Reaktif Per Kata: Aktifkan untuk menyorot/memunculkan/memantulkan kata mengikuti energi vokal penyanyi dengan pengaturan Sensitivitas Vokal dan Ambang Gate.",
+      "Sembunyikan Sebelum Vokal: Jika aktif, lirik tetap tersembunyi selama intro/jeda musik dan baru muncul saat timestamp suara penyanyi dimulai.",
+      "Latar & Ukuran Lirik: Pilih tema latar belakang lirik (Gelap atau Terang), atur opasitas pelat belakang, ukuran huruf (18–75 px), cetak miring, serta posisi (Bawah, Tengah, Atas).",
     ],
+    tip: "Gunakan animasi Scroll Naik atau Kredit Film untuk video lirik balada/akustik agar penonton bisa membaca baris sebelumnya dan berikutnya dengan nyaman.",
   },
   {
     id: "mixer",
-    title: "Audio Mixer, 10-Band EQ & Metronom",
+    title: "Tab Mixer, 10-Band EQ, 15 Reverb & Metronom",
     icon: Sliders,
-    summary: "Pengolah suara studio langsung di browser tanpa suara pengganggu.",
+    summary: "Pengolah audio studio real-time dengan 15 karakter ruang stereo dan metronom presisi.",
     steps: [
-      "Gunakan 10-Band Equalizer, Low/High Cut filter, Pre-Gain, Pan, dan Stereo Width untuk menyetel karakter suara.",
-      "Aktifkan Compressor, Reverb (Studio/Plate/Hall/Cathedral), atau Delay untuk memperkaya nuansa musik.",
-      "Gunakan Metronom (BPM, Time Signature, Subdivision, dan Count-In) untuk latihan tempo atau sinkronisasi lagu.",
-      "Tekan 'Bypass FX' kapan saja untuk membandingkan audio asli dengan audio yang telah diproses.",
+      "Channel Strip & Master: Atur Volume Master, Mute, Pre-Gain (-12 s/d +12 dB), Pan (Kiri–Kanan), Stereo Width (Mono hingga Stereo Penuh), dan pantau peak meter L/R.",
+      "Bypass FX: Satu klik untuk mematikan seluruh efek audio sementara agar mudah membandingkan hasil sebelum dan sesudah proses.",
+      "Compressor Dinamika: Atur Threshold, Ratio, Attack, dan Release untuk meratakan dinamika vokal atau hentakan bass.",
+      "Stereo Reverb / Ruang (15 karakter): Vocal Booth, Kamar Kecil, Studio, Garasi Live, Acoustic Lounge, Chamber, Vintage Spring, Plate, Club / Bar, Terowongan, Concert Hall, Stadion / Arena, Gereja Batu, Cathedral, dan Shimmer Space. Masing-masing memiliki decay, damping, pre-delay, dan sebaran stereo berbeda.",
+      "Echo / Delay: Atur Delay Time (40–1000 ms), Feedback, dan Wet Mix untuk gema berirama.",
+      "10-Band Graphic Equalizer & Filter: Tersedia 10 preset EQ (Flat, Bass Boost, Fokus Vokal, Akustik, Warm Studio, Rock, Pop, Elektronik, Late Night, Live Stage), 10 slider frekuensi (31 Hz–16 kHz) dengan kurva SVG langsung, serta filter Low-Cut & High-Cut.",
+      "Metronom Studio: Atur BPM (40–240), Tap Tempo, Time Signature (2/4 s/d 12/8), Subdivision (1/4, 1/8, 1/8T, 1/16), 5 pilihan suara klik, pola aksen per ketukan, Sinkronisasi Play, dan Count-In.",
     ],
   },
   {
     id: "beat",
-    title: "Gerak Drum Bass & Bit Musik",
-    icon: Sparkles,
-    summary: "Hubungkan hentakan kick drum ke pergerakan background, logo, dan efek layar.",
+    title: "Tab Reaksi — Gerak Drum Bass & Bit Musik",
+    icon: Waves,
+    summary: "15 gerakan background dan 15 gerakan logo yang terkunci presisi pada hentakan kick & snare.",
     steps: [
-      "Buka tab Efek Audio/Beat lalu pastikan 'Background Ikuti Bass' dan 'Logo/Emblem Ikuti Bass' dalam keadaan aktif.",
-      "Pilih gaya Gerakan Background (Pulse, Shake, Drift, Flash, Dynamic) dan Gerakan Logo (Pulse, Bounce, Shake, Swing, Spin Kick, Dynamic).",
-      "Sesuaikan Sensitivitas Beat dan Intensitas Gerak agar gerakan terasa halus untuk lagu ballad atau energik untuk Jedag Jedug / EDM.",
-      "Saat lagu dijeda, aplikasi menampilkan denyut pratinjau singkat ketika Anda mengganti mode gerak agar hasilnya langsung terlihat.",
+      "Monitor Frekuensi: Menampilkan level Bass, Vokal (Mid), dan Treble secara real-time saat lagu diputar.",
+      "Deteksi Beat Adaptif: Menggunakan jalur analisis terpisah sebelum kontrol volume agar logo & background tetap bergerak lincah walau volume speaker kecil atau smoothing tinggi.",
+      "15 Gerakan Background: Diam, Zoom Pulse, Getar Kick, Ayun Beat, Kilat Bass, Zoom Masuk, Zoom Keluar, Goyang Kiri-Kanan, Miring Beat, Gempa Bass, Strobo Halus, Ombak Melayang, Hentak Naik, Napas Sinema, dan Dinamis. Semua gerakan ber-overscan otomatis sehingga tepi layar tidak pernah menampilkan bingkai hitam.",
+      "15 Gerakan Logo / Emblem: Diam, Pulse, Lompat, Getar, Ayun, Putar Kick, Detak Jantung, Zoom Tajam, Goyang Kenyal, Melayang Beat, Bandul Irama, Miring Pop, Orbit Kecil, Hentak Bawah, dan Dinamis.",
+      "Pendaran Tepi Kanvas: Menambahkan kilau warna primer di tepi layar yang berdenyut bersama bass.",
+      "Web Audio Analyser: Atur FFT Size (256 untuk Jedag Jedug responsif; 512–1024 untuk balada halus), Smoothing, Sensitivitas Bass, dan Sensitivitas Treble.",
     ],
   },
   {
-    id: "tema",
-    title: "Tema Terang / Gelap & Warna Video",
-    icon: Palette,
-    summary: "Sesuaikan antarmuka aplikasi sekaligus nuansa video dengan 14 warna aksen.",
+    id: "trim",
+    title: "Audio Trimming & Auto Highlight",
+    icon: Scissors,
+    summary: "Potong durasi lagu secara non-destruktif atau temukan bagian reff terbaik secara otomatis.",
     steps: [
-      "Klik tombol Tema di bilah atas untuk beralih antara Mode Gelap dan Mode Terang.",
-      "Pilih 1 dari 14 warna aksen studio. Tampilan kontrol, dan warna video (termasuk latar, vignette, badge sosmed, serta kontras teks) otomatis menyesuaikan tema.",
-      "Jika 'Warna Partikel Ikuti Tema' aktif, partikel animasi juga berubah mengikuti warna aksen tema.",
+      "Audio Trimming: Aktifkan toggle Potong Audio di bawah kanvas pratinjau untuk menentukan Titik Mulai, Titik Akhir, Fade In, dan Fade Out (0–5 detik).",
+      "Non-Destruktif & Sinkron Lirik: File audio asli tidak diubah. Saat memutar maupun mengekspor klip hasil potongan, timestamp lirik .LRC tetap akurat terhadap waktu asli lagu.",
+      "Pratinjau Klip: Tekan Putar Klip untuk mendengarkan tepat dari titik awal sampai titik akhir potongan beserta transisi fade.",
+      "Auto Highlight: Pilih durasi target (15, 30, atau 60 detik) lalu jalankan Analisis Otomatis untuk mendapatkan rekomendasi bagian puncak/reff/drop berdasarkan energi audio.",
+      "Terapkan Highlight: Klik Pratinjau untuk mendengarkan kandidat, atau Terapkan untuk langsung mengisi rentang Audio Trimming.",
     ],
   },
   {
     id: "export",
-    title: "Ekspor Video MP4 & Upload Sosmed",
+    title: "Export Video & Batch Export Multi-Rasio",
     icon: Download,
-    summary: "Perekaman cepat di latar belakang dengan durasi akurat dan unduh otomatis.",
+    summary: "Ekspor cepat WebCodecs akselerasi hardware, mode Real-Time, batal aman, dan antrean multi-rasio.",
     steps: [
-      "Klik Export di bilah atas, pilih resolusi (720p, 1080p, 2K, 4K) dan frame rate (30/60 fps).",
-      "Mode Cepat (Latar Belakang) memproses frame jauh lebih cepat daripada perekaman real-time tanpa perlu menunggu penuh durasi lagu.",
-      "Setelah selesai, video otomatis terunduh dengan metadata durasi yang terbaca benar di HP maupun komputer.",
-      "Di jendela hasil ekspor, tersedia tombol pintas untuk langsung mengunggah video ke YouTube, TikTok, Facebook, dan Instagram.",
+      "Resolusi & Frame Rate: Pilih 720p, 1080p, 2K, atau 4K pada 30 fps atau 60 fps.",
+      "Mode Cepat (Latar Belakang): Menggunakan WebCodecs akselerasi hardware (prefer-hardware), OffscreenCanvas, pre-encoding audio 4096-frame, dan antrean pipelined agar render lebih cepat dari durasi lagu meski tab diminimize.",
+      "Mode Real-Time: Alternatif perekaman langsung menggunakan MediaRecorder apabila browser/perangkat tidak mendukung akselerasi WebCodecs.",
+      "Tombol Batal & Minimize: Saat render berlangsung, Anda dapat menekan tombol Batal kapan saja untuk menghentikan proses tanpa menyimpan file parsial, atau Minimize untuk tetap memantau progres dari bilah atas.",
+      "Batch Export: Centang beberapa rasio sekaligus (16:9, 9:16, 1:1) untuk merender dan mengunduh seluruh format video secara berurutan otomatis.",
+      "Pintasan Upload Medsos: Di dialog selesai ekspor, tersedia tombol pintas menuju halaman upload YouTube, TikTok, Facebook, dan Instagram.",
     ],
+    tip: "Gunakan rasio 9:16 untuk TikTok/Reels/Shorts, 16:9 untuk YouTube, dan 1:1 untuk Feed Instagram atau Facebook.",
   },
   {
     id: "simpan",
-    title: "Proyek Tersimpan & Install Aplikasi (PWA)",
-    icon: Smartphone,
-    summary: "Semua pengaturan otomatis tersimpan di perangkat dan aplikasi bisa diinstal lewat Chrome.",
+    title: "Save Project & Pengelolaan File Audio",
+    icon: FolderOpen,
+    summary: "Simpan proyek ke perangkat atau file .JSON dengan opsi menyertakan file audio tanpa duplikasi.",
     steps: [
-      "Seluruh perubahan lirik, warna, logo, dan proyek disimpan otomatis ke penyimpanan lokal (IndexedDB) agar tidak hilang saat aplikasi ditutup.",
-      "Gunakan tombol Proyek di bilah atas untuk menyimpan beberapa proyek berbeda, memuat ulang, atau mengekspor file proyek.",
-      "Untuk memasang aplikasi ke HP/Laptop melalui Chrome, klik tombol Install di bilah atas (atau menu Chrome → Install App / Tambahkan ke Layar Utama).",
+      "Simpan Otomatis Lokal: Seluruh konfigurasi, lirik, dan media disimpan otomatis di IndexedDB perangkat Anda.",
+      "Opsi 'Sertakan File Audio dalam Proyek': Di dialog Proyek, aktifkan opsi ini jika Anda ingin file audio ikut tersimpan bersama proyek (terdapat informasi ukuran file & kapasitas penyimpanan browser sebelum menyimpan).",
+      "Tanpa Duplikasi (Deduplikasi Otomatis): Beberapa proyek yang memakai lagu yang sama akan berbagi satu salinan audio di penyimpanan lokal agar hemat memori. Saat proyek dihapus, audio hanya dihapus jika tidak lagi dipakai proyek lain.",
+      "Batas Ekspor File .JSON: Penyertaan audio langsung ke dalam file .JSON dibatasi hingga 25 MB agar file tetap ringan dan aman dibuka. Untuk audio lebih besar, gunakan penyimpanan proyek lokal di browser atau simpan tanpa embed audio.",
+      "Banner Audio Tidak Ditemukan: Saat membuka proyek lama (.JSON) atau proyek tanpa audio tersimpan, banner peringatan muncul lengkap dengan tombol 'Pilih Ulang File Audio'. Lirik, timestamp, dan pengaturan trim tetap utuh setelah Anda memilih ulang file lagu.",
+    ],
+  },
+  {
+    id: "tema_reset",
+    title: "Tema, Reset Per Menu & Install Aplikasi (PWA)",
+    icon: RotateCcw,
+    summary: "Sesuaikan tema gelap/terang, reset satu menu saja tanpa menghapus menu lain, dan instal ke perangkat.",
+    steps: [
+      "Tema Terang / Gelap & 14 Warna Aksen: Klik tombol Tema di bilah atas. Antarmuka sekaligus nuansa warna video dan kontras teks otomatis menyesuaikan.",
+      "Reset Pengaturan Per Menu: Tombol di bagian bawah panel kanan hanya mengembalikan pengaturan tab yang sedang dibuka (mis. 'Reset Pengaturan Visual' tidak akan mengubah Teks, Lirik, Mixer, Background, maupun Trim Audio).",
+      "Teks Lirik Aman Saat Reset: Mereset tab Lirik hanya mengembalikan gaya tampilan (animasi, ukuran, warna, posisi) tanpa menghapus lirik .LRC yang sudah dimuat.",
+      "Install Aplikasi (PWA): Klik tombol Install di bilah atas (atau menu browser → Install App / Tambahkan ke Layar Utama) untuk menjalankan TY Visualizer Studio layaknya aplikasi desktop/mobile.",
     ],
   },
   {
     id: "shortcut",
-    title: "Shortcut Keyboard (PC/Laptop)",
+    title: "Shortcut Keyboard (PC / Laptop)",
     icon: Keyboard,
-    summary: "Kontrol studio lebih cepat dengan tombol keyboard.",
+    summary: "Operasikan studio lebih cepat dengan pintasan papan ketik.",
     steps: [
-      "Spasi (Space): Putar / Jeda lagu.",
+      "Spasi (Space): Putar / Jeda audio.",
       "Panah Kiri / Kanan: Mundur / Maju 5 detik.",
+      "M: Bisukan / Aktifkan suara (Mute / Unmute).",
       "F: Masuk / Keluar mode layar penuh (Fullscreen).",
-      "Esc: Tutup jendela dialog (Panduan, Tema, Proyek, Ekspor).",
+      "Esc: Tutup dialog aktif (Panduan, Proyek, Tema, Ekspor).",
     ],
   },
 ];
@@ -175,6 +217,7 @@ export function GuideModal({ isOpen, onClose }: GuideModalProps) {
         (s) =>
           s.title.toLowerCase().includes(q) ||
           s.summary.toLowerCase().includes(q) ||
+          (s.tip?.toLowerCase().includes(q) ?? false) ||
           s.steps.some((st) => st.toLowerCase().includes(q))
       )
     : GUIDE_SECTIONS;
@@ -192,7 +235,7 @@ export function GuideModal({ isOpen, onClose }: GuideModalProps) {
       onClick={onClose}
     >
       <div
-        className="flex max-h-[88dvh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#111115] text-zinc-100 shadow-2xl"
+        className="flex max-h-[88dvh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#111115] text-zinc-100 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -203,10 +246,10 @@ export function GuideModal({ isOpen, onClose }: GuideModalProps) {
             </div>
             <div>
               <h2 className="font-serif text-lg font-semibold leading-tight text-white">
-                Panduan Penggunaan & Fungsi
+                Panduan Lengkap TY Visualizer Studio
               </h2>
               <p className="text-[11px] text-zinc-400">
-                Petunjuk lengkap fitur TY Visualizer Studio
+                Penjelasan rinci per bagian fitur — {GUIDE_SECTIONS.length} bab panduan
               </p>
             </div>
           </div>
@@ -228,7 +271,7 @@ export function GuideModal({ isOpen, onClose }: GuideModalProps) {
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Cari panduan (mis: lirik, jedag jedug, export, tema, drum bass)..."
+              placeholder="Cari panduan (mis: scroll lirik, reverb, mandala, trim, batch export, audio proyek, reset)..."
               className="w-full rounded-lg border border-white/10 bg-white/[0.04] py-2 pl-9 pr-3 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-amber-500/50 focus:outline-none"
             />
           </div>
@@ -237,7 +280,7 @@ export function GuideModal({ isOpen, onClose }: GuideModalProps) {
         {/* Body */}
         <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
           {/* Category list */}
-          <nav className="flex shrink-0 gap-1 overflow-x-auto border-b border-white/10 p-2 sm:w-64 sm:flex-col sm:overflow-y-auto sm:border-b-0 sm:border-r sm:p-3">
+          <nav className="flex shrink-0 gap-1 overflow-x-auto border-b border-white/10 p-2 sm:w-72 sm:flex-col sm:overflow-y-auto sm:border-b-0 sm:border-r sm:p-3">
             {filtered.map((section) => {
               const Icon = section.icon;
               const isActive = activeSection.id === section.id;
@@ -262,7 +305,7 @@ export function GuideModal({ isOpen, onClose }: GuideModalProps) {
           {/* Content pane */}
           <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
             {filtered.length === 0 ? (
-              <p className="text-center text-xs text-zinc-500 py-10">
+              <p className="py-10 text-center text-xs text-zinc-500">
                 Tidak ada panduan yang cocok dengan &ldquo;{query}&rdquo;.
               </p>
             ) : (
@@ -295,11 +338,15 @@ export function GuideModal({ isOpen, onClose }: GuideModalProps) {
                   ))}
                 </ol>
 
-                {activeSection.id === "export" && (
-                  <div className="flex items-start gap-2.5 rounded-xl border border-amber-500/25 bg-amber-500/10 p-3 text-[11px] text-amber-200">
-                    <Share2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400" />
+                {activeSection.tip && (
+                  <div className="flex items-start gap-2.5 rounded-xl border border-amber-500/25 bg-amber-500/10 p-3 text-[11px] leading-relaxed text-amber-200">
+                    {activeSection.id === "export" ? (
+                      <Share2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400" />
+                    ) : (
+                      <Smartphone className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400" />
+                    )}
                     <span>
-                      Tips: Gunakan rasio <strong>9:16</strong> untuk TikTok/Reels/Shorts, <strong>16:9</strong> untuk YouTube, dan <strong>1:1</strong> untuk Feed Instagram atau Facebook.
+                      <strong>Tips:</strong> {activeSection.tip}
                     </span>
                   </div>
                 )}
@@ -311,7 +358,7 @@ export function GuideModal({ isOpen, onClose }: GuideModalProps) {
         {/* Footer */}
         <div className="flex shrink-0 items-center justify-between border-t border-white/10 px-4 py-2.5 sm:px-6">
           <span className="text-[11px] text-zinc-500">
-            {GUIDE_SECTIONS.length} topik panduan tersedia
+            {filtered.length} dari {GUIDE_SECTIONS.length} bab panduan ditampilkan
           </span>
           <button
             type="button"

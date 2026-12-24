@@ -1,4 +1,10 @@
-import type { AspectRatio, ColorMode, ExportResolution } from "../types/studio";
+import type {
+  AspectRatio,
+  BgBeatMotion,
+  ColorMode,
+  ExportResolution,
+  LogoBeatMotion,
+} from "../types/studio";
 
 export interface Dimensions {
   width: number;
@@ -175,12 +181,156 @@ export interface BeatMotionTransform {
   flashAlpha: number;
 }
 
+export interface BeatOnsetState {
+  kickAvg: number;
+  kickSlowAvg: number;
+  kickFluxAvg: number;
+  prevKickEnergy: number;
+  snareAvg: number;
+  prevSnareEnergy: number;
+  beatImpulse: number;
+  snareImpulse: number;
+  beatPolarity: number;
+  lastBeatElapsed: number;
+  lastSnareElapsed: number;
+}
+
+export interface BeatOnsetResult {
+  beatTriggered: boolean;
+  snareTriggered: boolean;
+  rawKick: number;
+  kickFlux: number;
+  bassPulse: number;
+}
+
+export function createBeatOnsetState(): BeatOnsetState {
+  return {
+    kickAvg: 0,
+    kickSlowAvg: 0,
+    kickFluxAvg: 0,
+    prevKickEnergy: 0,
+    snareAvg: 0,
+    prevSnareEnergy: 0,
+    beatImpulse: 0,
+    snareImpulse: 0,
+    beatPolarity: 1,
+    lastBeatElapsed: -1,
+    lastSnareElapsed: -1,
+  };
+}
+
 /**
- * Pure transform calculator for drum-bass reactive background motion.
- * Guarantees overscan >= 1.05 when shaking/drifting so canvas edges stay completely hidden.
+ * Adaptive kick + snare onset detector combining narrow sub-bass/kick energy
+ * with positive frame-to-frame spectral flux. Reliable on compressed pop/rock/EDM
+ * tracks, quiet ballads, and high visualizer smoothing values.
+ */
+export function updateBeatOnsetDetector(
+  tracker: BeatOnsetState,
+  freqData: Uint8Array,
+  params: {
+    isPlaying: boolean;
+    dt: number;
+    elapsedSec: number;
+    beatSensitivity: number;
+    bassSensitivity: number;
+  }
+): BeatOnsetResult {
+  const dt = Math.max(0.001, Math.min(0.1, params.dt));
+  const beatSens = Math.max(0.5, Math.min(2.5, params.beatSensitivity));
+  const bassSens = Math.max(0.4, Math.min(2.5, params.bassSensitivity));
+
+  // Narrow kick-focused bands (approx. 40Hz–380Hz on 512 FFT @ 44.1/48kHz)
+  const rawSub = extractBandEnergy(freqData, 0, 0.048, bassSens * (0.8 + beatSens * 0.35));
+  const rawKickPunch = extractBandEnergy(freqData, 0.012, 0.105, bassSens * (0.72 + beatSens * 0.3));
+  const rawKick = Math.min(1.5, Math.max(rawSub, rawKickPunch * 0.96));
+  const rawSnare = extractBandEnergy(freqData, 0.12, 0.32, 0.78 + beatSens * 0.32);
+
+  // Positive spectral flux detects sharp kick hits even in brickwall-mastered music
+  const kickFlux = Math.max(0, rawKick - tracker.prevKickEnergy);
+  const snareFlux = Math.max(0, rawSnare - tracker.prevSnareEnergy);
+  tracker.prevKickEnergy = rawKick;
+  tracker.prevSnareEnergy = rawSnare;
+
+  let beatTriggered = false;
+  let snareTriggered = false;
+  let bassPulse = 0;
+
+  if (params.isPlaying && (rawKick > 0.012 || rawSnare > 0.015)) {
+    // Fast baseline follows phrase loudness; slow baseline tracks overall track loudness
+    tracker.kickAvg =
+      tracker.kickAvg === 0 ? rawKick * 0.8 : tracker.kickAvg * 0.9 + rawKick * 0.1;
+    tracker.kickSlowAvg =
+      tracker.kickSlowAvg === 0
+        ? rawKick * 0.78
+        : tracker.kickSlowAvg * 0.975 + rawKick * 0.025;
+    tracker.kickFluxAvg =
+      tracker.kickFluxAvg === 0
+        ? Math.max(0.015, kickFlux * 0.85)
+        : tracker.kickFluxAvg * 0.88 + kickFlux * 0.12;
+
+    const sinceLastBeat = params.elapsedSec - tracker.lastBeatElapsed;
+    const energyRatio = Math.max(1.03, 1.19 - beatSens * 0.075);
+    const energyThresh = Math.max(0.045, tracker.kickAvg * energyRatio + 0.008 / beatSens);
+    const fluxThresh = Math.max(0.022 / beatSens, tracker.kickFluxAvg * Math.max(1.18, 1.75 - beatSens * 0.25));
+
+    const energyHit = rawKick > energyThresh;
+    const fluxHit = rawKick > 0.045 && kickFlux > fluxThresh && rawKick >= tracker.kickAvg * 0.92;
+
+    if ((energyHit || fluxHit) && sinceLastBeat >= 0.145) {
+      const overEnergy = Math.max(0, rawKick - tracker.kickAvg);
+      const hitStrength = Math.max(
+        0.38,
+        Math.min(
+          1,
+          (0.46 + overEnergy * 2.9 + kickFlux * 3.8) * (0.72 + beatSens * 0.28)
+        )
+      );
+      tracker.beatImpulse = Math.max(tracker.beatImpulse, hitStrength);
+      tracker.beatPolarity = -tracker.beatPolarity;
+      tracker.lastBeatElapsed = params.elapsedSec;
+      beatTriggered = true;
+    }
+
+    // Continuous rhythmic bass envelope relative to slow track baseline
+    const surge = Math.max(0, rawKick - tracker.kickSlowAvg * 0.62);
+    bassPulse = Math.max(0, Math.min(1, rawKick * 0.45 + surge * 1.65));
+
+    // Snare / clap transient onset
+    tracker.snareAvg =
+      tracker.snareAvg === 0 ? rawSnare * 0.82 : tracker.snareAvg * 0.9 + rawSnare * 0.1;
+    const snareThresh = Math.max(0.06, tracker.snareAvg * (1.22 - beatSens * 0.07) + 0.012);
+    const snareHit =
+      rawSnare > snareThresh || (rawSnare > 0.06 && snareFlux > Math.max(0.032 / beatSens, tracker.snareAvg * 0.22));
+    if (snareHit && params.elapsedSec - tracker.lastSnareElapsed >= 0.12) {
+      const snareStrength = Math.max(
+        0.3,
+        Math.min(1, 0.42 + Math.max(0, rawSnare - tracker.snareAvg) * 2.4 + snareFlux * 2.8)
+      );
+      tracker.snareImpulse = Math.max(tracker.snareImpulse, snareStrength);
+      tracker.lastSnareElapsed = params.elapsedSec;
+      snareTriggered = true;
+    }
+  } else if (!params.isPlaying) {
+    tracker.kickAvg *= 0.9;
+    tracker.kickSlowAvg *= 0.94;
+    tracker.kickFluxAvg *= 0.9;
+    tracker.snareAvg *= 0.9;
+  }
+
+  tracker.beatImpulse *= Math.exp(-dt * 6.8);
+  if (tracker.beatImpulse < 0.002) tracker.beatImpulse = 0;
+  tracker.snareImpulse *= Math.exp(-dt * 10.5);
+  if (tracker.snareImpulse < 0.002) tracker.snareImpulse = 0;
+
+  return { beatTriggered, snareTriggered, rawKick, kickFlux, bassPulse };
+}
+
+/**
+ * Pure transform calculator for drum-bass reactive background motion (15 modes).
+ * Guarantees overscan >= 1.07 when shaking/drifting/rotating so canvas edges stay completely hidden.
  */
 export function computeBgBeatTransform(
-  mode: "none" | "pulse" | "shake" | "drift" | "flash" | "dynamic",
+  mode: BgBeatMotion,
   beatImpulse: number,
   smoothBass: number,
   polarity: number,
@@ -193,6 +343,7 @@ export function computeBgBeatTransform(
   const impulse = Math.max(0, Math.min(1, beatImpulse));
   const bass = Math.max(0, Math.min(1, smoothBass));
   const amt = Math.max(0.2, Math.min(2.0, intensity));
+  const energy = Math.max(impulse, bass * 0.58);
 
   if (mode === "none") {
     return { scale: 1, offsetX: 0, offsetY: 0, rotationRad: 0, flashAlpha: 0 };
@@ -209,7 +360,6 @@ export function computeBgBeatTransform(
   }
   if (mode === "shake" || mode === "dynamic") {
     const kickScale = mode === "dynamic" ? 0.015 : 0.022;
-    const energy = Math.max(impulse, bass * 0.55);
     offsetX += polarity * energy * width * kickScale * amt;
     offsetY += -energy * height * (kickScale * 0.65) * amt;
     rotationRad += polarity * energy * 0.012 * amt;
@@ -218,28 +368,64 @@ export function computeBgBeatTransform(
   if (mode === "drift") {
     offsetX += Math.sin(elapsedSec * 2.1) * width * (0.016 + bass * 0.022) * amt + polarity * impulse * width * 0.018 * amt;
     offsetY += Math.cos(elapsedSec * 1.6) * height * (0.012 + bass * 0.018) * amt;
-    scale = Math.max(scale, 1.08 + bass * Math.max(0.04, strength));
+    scale = Math.max(scale, 1.085 + bass * Math.max(0.04, strength));
   }
   if (mode === "flash" || mode === "dynamic") {
     const flashEnergy = Math.max(impulse, Math.max(0, bass - 0.35) * 0.85);
     flashAlpha = Math.min(mode === "flash" ? 0.38 : 0.22, flashEnergy * (mode === "flash" ? 0.34 : 0.18) * amt);
     scale = Math.max(scale, 1 + impulse * 0.02 * amt);
   }
+  if (mode === "zoom_in_kick") {
+    scale = 1.03 + bass * 0.03 * amt + impulse * 0.095 * amt;
+  } else if (mode === "zoom_out_kick") {
+    scale = Math.max(1.01, 1.12 - impulse * 0.085 * amt + bass * 0.02);
+  } else if (mode === "sway_lr") {
+    offsetX = Math.sin(elapsedSec * 2.6) * width * (0.014 + energy * 0.026) * amt + polarity * impulse * width * 0.012 * amt;
+    scale = Math.max(scale, 1.095 + energy * 0.02 * amt);
+  } else if (mode === "tilt_beat") {
+    rotationRad = polarity * (impulse * 0.026 + bass * 0.012) * amt;
+    scale = Math.max(scale, 1.095 + energy * 0.028 * amt);
+  } else if (mode === "earthquake") {
+    const hfX = Math.sin(elapsedSec * 42) * width * 0.018 * energy * amt;
+    const hfY = Math.cos(elapsedSec * 37) * height * 0.018 * energy * amt;
+    offsetX = hfX + polarity * impulse * width * 0.014 * amt;
+    offsetY = hfY;
+    rotationRad = Math.sin(elapsedSec * 29) * 0.014 * energy * amt;
+    scale = Math.max(scale, 1.11 + energy * 0.038 * amt);
+  } else if (mode === "strobe_soft") {
+    const strobe = (0.5 + 0.5 * Math.sin(elapsedSec * 16)) * impulse;
+    flashAlpha = Math.min(0.42, (strobe * 0.28 + bass * 0.14) * amt);
+    scale = Math.max(scale, 1.02 + impulse * 0.035 * amt);
+  } else if (mode === "float_wave") {
+    offsetX = Math.sin(elapsedSec * 1.4) * width * 0.014 * amt;
+    offsetY = Math.sin(elapsedSec * 2.8) * height * (0.01 + bass * 0.024) * amt - impulse * height * 0.01 * amt;
+    rotationRad = Math.sin(elapsedSec * 1.2) * 0.009 * amt;
+    scale = Math.max(scale, 1.09 + bass * 0.03 * amt);
+  } else if (mode === "punch_up") {
+    offsetY = -(impulse * 0.03 + bass * 0.012) * height * amt;
+    scale = Math.max(scale, 1.085 + impulse * 0.045 * amt);
+  } else if (mode === "cinema_breathe") {
+    const slow = 0.5 + 0.5 * Math.sin(elapsedSec * 0.95);
+    scale = 1.02 + slow * 0.045 * amt + bass * (strength + 0.025 * amt);
+    offsetY = Math.sin(elapsedSec * 0.65) * height * 0.006 * amt;
+    flashAlpha = Math.min(0.14, impulse * 0.09 * amt);
+  }
 
   return { scale, offsetX, offsetY, rotationRad, flashAlpha };
 }
 
 /**
- * Pure transform calculator for drum-bass reactive logo/emblem motion.
+ * Pure transform calculator for drum-bass reactive logo/emblem motion (15 modes).
  */
 export function computeLogoBeatTransform(
-  mode: "none" | "pulse" | "bounce" | "shake" | "swing" | "spin_kick" | "dynamic",
+  mode: LogoBeatMotion,
   beatImpulse: number,
   smoothBass: number,
   polarity: number,
   strength: number,
   intensity: number,
-  scaleUnit: number
+  scaleUnit: number,
+  elapsedSec = 0
 ): BeatMotionTransform {
   const impulse = Math.max(0, Math.min(1, beatImpulse));
   const bass = Math.max(0, Math.min(1, smoothBass));
@@ -275,6 +461,38 @@ export function computeLogoBeatTransform(
   if (mode === "spin_kick") {
     rotationRad += (impulse * 0.34 + bass * 0.12) * amt;
     scale += impulse * 0.08 * amt;
+  }
+  if (mode === "heartbeat") {
+    const doubleBeat = Math.max(impulse, Math.pow(Math.max(0, Math.sin(elapsedSec * 7.2)), 4) * bass * 0.85);
+    scale += doubleBeat * 0.21 * amt;
+    flashAlpha = Math.max(flashAlpha, doubleBeat * 0.62 * amt);
+  } else if (mode === "zoom_snap") {
+    scale = 1 + Math.pow(impulse, 0.72) * 0.26 * amt + bass * 0.04 * amt;
+  } else if (mode === "wobble") {
+    const w = Math.sin(elapsedSec * 14) * energy;
+    offsetX = w * 14 * scaleUnit * amt;
+    rotationRad = w * 0.14 * amt;
+    scale += impulse * 0.09 * amt;
+  } else if (mode === "float_beat") {
+    offsetY = Math.sin(elapsedSec * 2.2) * 12 * scaleUnit * amt - impulse * 18 * scaleUnit * amt;
+    offsetX = Math.cos(elapsedSec * 1.3) * 6 * scaleUnit * amt;
+    scale += bass * 0.04 * amt + impulse * 0.05 * amt;
+  } else if (mode === "pendulum") {
+    rotationRad = Math.sin(elapsedSec * 3.1) * (0.14 + bass * 0.14) * amt + polarity * impulse * 0.09 * amt;
+    offsetX = Math.sin(elapsedSec * 3.1) * 14 * scaleUnit * amt;
+  } else if (mode === "tilt_pop") {
+    rotationRad = polarity * (impulse * 0.18 + bass * 0.05) * amt;
+    scale += impulse * 0.16 * amt;
+    offsetY -= impulse * 10 * scaleUnit * amt;
+  } else if (mode === "orbit_kick") {
+    const orbitR = (6 + energy * 18) * scaleUnit * amt;
+    const ang = elapsedSec * 3.6 + polarity * impulse * 0.6;
+    offsetX = Math.cos(ang) * orbitR;
+    offsetY = Math.sin(ang) * orbitR * 0.7;
+    scale += impulse * 0.07 * amt;
+  } else if (mode === "slam_down") {
+    offsetY = (impulse * 22 - bass * 6) * scaleUnit * amt;
+    scale += impulse * 0.12 * amt;
   }
 
   return { scale, offsetX, offsetY, rotationRad, flashAlpha: Math.min(0.75, flashAlpha) };

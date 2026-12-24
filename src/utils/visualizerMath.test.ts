@@ -5,6 +5,7 @@ import {
   computeBgBeatTransform,
   computeCoverRect,
   computeLogoBeatTransform,
+  createBeatOnsetState,
   ensureReadableTextColor,
   estimateExportSizeMb,
   extractBandEnergy,
@@ -14,6 +15,7 @@ import {
   getExportDimensions,
   lerpColor,
   samplePaletteColor,
+  updateBeatOnsetDetector,
 } from "./visualizerMath";
 
 test("getExportDimensions returns exact pixel resolutions per aspect ratio", () => {
@@ -120,4 +122,131 @@ test("getColorLuminance and ensureReadableTextColor preserve contrast on light a
   assert.equal(ensureReadableTextColor("#d97706", true), "#d97706");
   assert.equal(ensureReadableTextColor("#d97706", false), "#d97706");
 });
+
+test("updateBeatOnsetDetector detects kicks in compressed mastered tracks and quiet ballads", () => {
+  const tracker = createBeatOnsetState();
+  const makeSpectrum = (subLevel: number, midLevel: number) => {
+    const arr = new Uint8Array(256);
+    for (let i = 0; i < 12; i += 1) arr[i] = subLevel;
+    for (let i = 12; i < 90; i += 1) arr[i] = midLevel;
+    return arr;
+  };
+
+  // Warm up on dense compressed song floor (high sustained bass & guitars)
+  let t = 0;
+  for (let f = 0; f < 25; f += 1) {
+    t += 0.016;
+    updateBeatOnsetDetector(tracker, makeSpectrum(165, 140), {
+      isPlaying: true,
+      dt: 0.016,
+      elapsedSec: t,
+      beatSensitivity: 1.15,
+      bassSensitivity: 1.0,
+    });
+  }
+
+  // Subtle kick transient (+32 above sustained 165) should still trigger via spectral flux
+  t += 0.016;
+  const hit = updateBeatOnsetDetector(tracker, makeSpectrum(197, 145), {
+    isPlaying: true,
+    dt: 0.016,
+    elapsedSec: t,
+    beatSensitivity: 1.15,
+    bassSensitivity: 1.0,
+  });
+  assert.equal(hit.beatTriggered, true);
+  assert.equal(tracker.beatImpulse > 0.35, true);
+  assert.equal(hit.bassPulse > 0.4, true);
+
+  // Quiet ballad tracker should detect gentle kick hits even below old 0.11 threshold
+  const quiet = createBeatOnsetState();
+  let qt = 0;
+  for (let f = 0; f < 15; f += 1) {
+    qt += 0.016;
+    updateBeatOnsetDetector(quiet, makeSpectrum(12, 10), {
+      isPlaying: true,
+      dt: 0.016,
+      elapsedSec: qt,
+      beatSensitivity: 1.15,
+      bassSensitivity: 1.0,
+    });
+  }
+  qt += 0.016;
+  const quietHit = updateBeatOnsetDetector(quiet, makeSpectrum(30, 12), {
+    isPlaying: true,
+    dt: 0.016,
+    elapsedSec: qt,
+    beatSensitivity: 1.15,
+    bassSensitivity: 1.0,
+  });
+  assert.equal(quietHit.beatTriggered, true);
+  assert.equal(quiet.beatImpulse > 0.3, true);
+
+  // Paused state never triggers and decays cleanly
+  const paused = updateBeatOnsetDetector(quiet, makeSpectrum(200, 180), {
+    isPlaying: false,
+    dt: 0.016,
+    elapsedSec: qt + 0.5,
+    beatSensitivity: 1.15,
+    bassSensitivity: 1.0,
+  });
+  assert.equal(paused.beatTriggered, false);
+  assert.equal(paused.snareTriggered, false);
+});
+
+test("all 15 logo beat motions and 15 background beat motions behave cleanly with safe overscan", () => {
+  const logoModes = [
+    "pulse",
+    "bounce",
+    "shake",
+    "swing",
+    "spin_kick",
+    "heartbeat",
+    "zoom_snap",
+    "wobble",
+    "float_beat",
+    "pendulum",
+    "tilt_pop",
+    "orbit_kick",
+    "slam_down",
+    "dynamic",
+  ] as const;
+  for (const mode of logoModes) {
+    const tr = computeLogoBeatTransform(mode, 0.72, 0.58, 1, 0.035, 1.15, 1, 1.25);
+    const moved =
+      Math.abs(tr.scale - 1) > 0.03 ||
+      Math.abs(tr.offsetX) > 1 ||
+      Math.abs(tr.offsetY) > 1 ||
+      Math.abs(tr.rotationRad) > 0.03;
+    assert.equal(moved, true, `Expected logo motion for mode "${mode}"`);
+  }
+
+  const bgMovingModes = [
+    "shake",
+    "drift",
+    "sway_lr",
+    "tilt_beat",
+    "earthquake",
+    "float_wave",
+    "punch_up",
+    "dynamic",
+  ] as const;
+  for (const mode of bgMovingModes) {
+    const tr = computeBgBeatTransform(mode, 0.8, 0.6, 1, 0.03, 1.0, 1280, 720, 1.1);
+    assert.equal(tr.scale >= 1.07, true, `Expected safe overscan >= 1.07 for bg mode "${mode}"`);
+  }
+});
+
+test("expanded catalog counts match 15 modes, 19 presets, 20 lyric animations, and 15/15 beat motions", async () => {
+  const presets = await import("../constants/presets");
+  assert.equal(presets.VISUALIZER_MODES.length, 15);
+  assert.equal(presets.QUICK_PRESETS.length, 19);
+  assert.equal(presets.LYRIC_ANIMATIONS.length, 20);
+  assert.equal(presets.BG_BEAT_MOTIONS.length, 15);
+  assert.equal(presets.LOGO_BEAT_MOTIONS.length, 15);
+  assert.equal(presets.LYRIC_ANIMATIONS.some((a) => a.id === "scroll_up"), true);
+  assert.equal(presets.LYRIC_ANIMATIONS.some((a) => a.id === "credit_roll"), true);
+});
+
+
 

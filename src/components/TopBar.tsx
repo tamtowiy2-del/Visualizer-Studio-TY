@@ -19,6 +19,10 @@ import {
 } from "lucide-react";
 import { DEFAULT_LOGO_URL } from "../constants/presets";
 import type { AspectRatio, ThemeAccentId, ThemeMode } from "../types/studio";
+import {
+  evaluateAudioStorageFit,
+  formatAudioSize,
+} from "../utils/projectAudio";
 import { formatStorageBytes, type SavedLibraryProject } from "../utils/studioStorage";
 import { PWAInstallButton } from "./PWAInstallButton";
 import { ThemePopover } from "./ThemePopover";
@@ -49,6 +53,14 @@ interface TopBarProps {
   onToggleFullscreen: () => void;
   onOpenGuide: () => void;
   onOpenExport: () => void;
+  includeAudioInProject?: boolean;
+  onToggleIncludeAudio?: (include: boolean) => void;
+  audioFileName?: string | null;
+  audioFileSizeBytes?: number;
+  storageQuotaBytes?: number | null;
+  storageUsageBytes?: number | null;
+  audioAlreadyDeduplicated?: boolean;
+  onOpenProjectLibrary?: () => void;
 }
 
 const ASPECT_RATIOS: Array<{ id: AspectRatio; label: string; desc: string }> = [
@@ -83,6 +95,14 @@ export function TopBar({
   onToggleFullscreen,
   onOpenGuide,
   onOpenExport,
+  includeAudioInProject = false,
+  onToggleIncludeAudio,
+  audioFileName = null,
+  audioFileSizeBytes = 0,
+  storageQuotaBytes = null,
+  storageUsageBytes = null,
+  audioAlreadyDeduplicated = false,
+  onOpenProjectLibrary,
 }: TopBarProps) {
   const audioInputRef = useRef<HTMLInputElement>(null);
   const lyricsInputRef = useRef<HTMLInputElement>(null);
@@ -115,6 +135,30 @@ export function TopBar({
       setIsSavingNamed(false);
     }
   };
+
+  const hasCurrentAudio = Boolean(audioFileName && audioFileSizeBytes > 0);
+  const libraryFit = hasCurrentAudio
+    ? evaluateAudioStorageFit({
+        fileSizeBytes: audioFileSizeBytes,
+        mode: "library",
+        quotaBytes: storageQuotaBytes,
+        usageBytes: storageUsageBytes,
+        alreadyDeduplicated: audioAlreadyDeduplicated,
+      })
+    : null;
+  const jsonFit = hasCurrentAudio
+    ? evaluateAudioStorageFit({
+        fileSizeBytes: audioFileSizeBytes,
+        mode: "json",
+      })
+    : null;
+  const remainingStorageBytes =
+    typeof storageQuotaBytes === "number" &&
+    storageQuotaBytes > 0 &&
+    typeof storageUsageBytes === "number" &&
+    storageUsageBytes >= 0
+      ? Math.max(0, storageQuotaBytes - storageUsageBytes)
+      : null;
 
   return (
     <header className="studio-topbar sticky top-0 z-40 flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-zinc-800/80 bg-[#0d0d11] px-2.5 py-2 sm:px-4 sm:py-2.5 lg:flex-nowrap lg:gap-3 lg:px-5">
@@ -219,7 +263,13 @@ export function TopBar({
           <button
             type="button"
             aria-expanded={libraryOpen}
-            onClick={() => setLibraryOpen((o) => !o)}
+            onClick={() => {
+              setLibraryOpen((o) => {
+                const next = !o;
+                if (next && onOpenProjectLibrary) onOpenProjectLibrary();
+                return next;
+              });
+            }}
             className="inline-flex h-8.5 items-center gap-1.5 whitespace-nowrap rounded-md border border-zinc-700/80 bg-zinc-900 px-2.5 text-xs font-medium text-zinc-200 transition-colors hover:border-zinc-500 hover:bg-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
           >
             <FolderArchive className="h-3.5 w-3.5 text-amber-400" />
@@ -232,15 +282,91 @@ export function TopBar({
           </button>
 
           {libraryOpen && (
-            <div className="absolute right-0 top-10 z-50 w-80 rounded-xl border border-zinc-800 bg-[#121217] p-3 shadow-2xl">
+            <div className="fixed inset-x-3 top-auto z-50 mt-2 max-h-[75dvh] overflow-y-auto rounded-xl border border-zinc-800 bg-[#121217] p-3 shadow-2xl sm:absolute sm:inset-x-auto sm:right-0 sm:top-10 sm:mt-0 sm:w-80">
               <div className="mb-2.5 flex items-center justify-between">
                 <div>
                   <h3 className="text-xs font-semibold text-zinc-100">Penyimpanan Proyek</h3>
                   <p className="text-[10px] text-zinc-400">
-                    Menyimpan audio, background, logo, lirik & pengaturan
+                    Menyimpan visualizer, background, logo, lirik & pengaturan
                   </p>
                 </div>
               </div>
+
+              {/* Include Audio in Project Toggle + Size & Storage Quota */}
+              {onToggleIncludeAudio && (
+                <div className="mb-2.5 rounded-lg border border-zinc-800/90 bg-zinc-950/70 p-2.5">
+                  <label className="flex cursor-pointer items-start gap-2">
+                    <input
+                      type="checkbox"
+                      data-testid="include-audio-toggle"
+                      checked={includeAudioInProject}
+                      onChange={(e) => onToggleIncludeAudio(e.target.checked)}
+                      className="mt-0.5 h-3.5 w-3.5 accent-amber-500"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <div className="text-[11px] font-semibold text-zinc-200">
+                        Include Audio in Project
+                      </div>
+                      <p className="mt-0.5 text-[10px] leading-snug text-zinc-400">
+                        {hasCurrentAudio ? (
+                          <>
+                            <span className="font-mono-num text-zinc-200">
+                              {formatAudioSize(audioFileSizeBytes)}
+                            </span>
+                            {" · "}
+                            <span className="truncate">{audioFileName}</span>
+                          </>
+                        ) : (
+                          "Belum ada file audio aktif untuk disertakan."
+                        )}
+                      </p>
+                    </div>
+                  </label>
+
+                  {remainingStorageBytes !== null && (
+                    <p
+                      data-testid="storage-remaining-info"
+                      className="mt-1.5 font-mono-num text-[10px] text-zinc-500"
+                    >
+                      Sisa ruang browser: ±{formatAudioSize(remainingStorageBytes)}
+                    </p>
+                  )}
+
+                  {includeAudioInProject && hasCurrentAudio && libraryFit?.message && (
+                    <p
+                      className={`mt-1.5 text-[10px] leading-snug ${
+                        libraryFit.level === "blocked"
+                          ? "text-red-300"
+                          : libraryFit.level === "warning"
+                            ? "text-amber-300"
+                            : "text-emerald-300"
+                      }`}
+                    >
+                      {libraryFit.message}
+                    </p>
+                  )}
+
+                  {includeAudioInProject &&
+                    hasCurrentAudio &&
+                    jsonFit &&
+                    jsonFit.level !== "ok" &&
+                    jsonFit.message && (
+                      <p
+                        className={`mt-1 text-[10px] leading-snug ${
+                          jsonFit.level === "blocked" ? "text-red-300" : "text-amber-300"
+                        }`}
+                      >
+                        {jsonFit.message}
+                      </p>
+                    )}
+
+                  {!includeAudioInProject && (
+                    <p className="mt-1 text-[10px] leading-snug text-zinc-500">
+                      Hanya pengaturan, lirik & referensi nama audio yang disimpan (hemat ruang).
+                    </p>
+                  )}
+                </div>
+              )}
 
               {/* Save new named snapshot */}
               <div className="mb-3 flex gap-1.5">
@@ -300,7 +426,7 @@ export function TopBar({
                             minute: "2-digit",
                           })}{" "}
                           · {formatStorageBytes(proj.totalBytes)}
-                          {proj.hasAudio ? " · Audio" : ""}
+                          {proj.hasAudio ? " · Audio" : " · Tanpa Audio"}
                         </div>
                       </button>
                       <button

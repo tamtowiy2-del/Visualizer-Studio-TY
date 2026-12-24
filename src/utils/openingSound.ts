@@ -112,13 +112,20 @@ let defaultFetchPromise: Promise<ArrayBuffer | null> | null = null;
 function fetchDefaultOpeningBuffer(): Promise<ArrayBuffer | null> {
   if (cachedDefaultArrayBuffer) return Promise.resolve(cachedDefaultArrayBuffer);
   if (defaultFetchPromise) return defaultFetchPromise;
-  defaultFetchPromise = fetch(DEFAULT_OPENING_AUDIO_URL)
+  defaultFetchPromise = fetch(DEFAULT_OPENING_AUDIO_URL, { cache: "default" })
     .then((res) => (res.ok ? res.arrayBuffer() : null))
     .then((buf) => {
-      if (buf) cachedDefaultArrayBuffer = buf;
-      return buf;
+      if (buf && buf.byteLength > 0) {
+        cachedDefaultArrayBuffer = buf;
+        return buf;
+      }
+      defaultFetchPromise = null;
+      return null;
     })
-    .catch(() => null);
+    .catch(() => {
+      defaultFetchPromise = null;
+      return null;
+    });
   return defaultFetchPromise;
 }
 
@@ -269,7 +276,7 @@ export function startOpeningAudio(customSoundFile: File | Blob | null): OpeningA
       };
     },
     tryResume: () => {
-      if (ctx && ctx.state === "suspended") {
+      if (ctx && (ctx.state === "suspended" || (ctx.state as string) === "interrupted")) {
         void ctx
           .resume()
           .then(() => beginPlayback())

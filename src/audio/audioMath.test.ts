@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   EQ_BAND_FREQUENCIES,
   EQ_PRESETS_10,
+  REVERB_ROOMS,
   buildEqCurvePath,
   clampBpm,
   computeAuxDryWetGains,
@@ -148,4 +149,17 @@ test("computeStereoWidthGains always sums to 1.0 and computeAuxDryWetGains prese
   assert.equal(wet.dry < 1 && wet.dry >= 0.65, true);
   assert.equal(wet.reverbWet > 0 && wet.reverbWet < 0.3, true);
   assert.equal(wet.delayWet > 0 && wet.delayWet < 0.25, true);
+});
+
+test("REVERB_ROOMS defines 15 unique stereo spaces with valid acoustic bounds", () => {
+  assert.equal(REVERB_ROOMS.length, 15);
+  const ids = new Set(REVERB_ROOMS.map((r) => r.id));
+  assert.equal(ids.size, 15);
+  for (const room of REVERB_ROOMS) {
+    assert.equal(room.decay >= 0.25 && room.decay <= 6, true, `Invalid decay for ${room.id}`);
+    assert.equal(room.damping >= 0 && room.damping <= 0.95, true, `Invalid damping for ${room.id}`);
+    assert.equal(room.curve >= 1 && room.curve <= 5, true, `Invalid curve for ${room.id}`);
+    assert.equal(room.preDelayMs >= 0 && room.preDelayMs <= 80, true, `Invalid preDelayMs for ${room.id}`);
+    assert.equal(room.stereoSpread >= 0.3 && room.stereoSpread <= 1, true, `Invalid stereoSpread for ${room.id}`);
+  }
 });

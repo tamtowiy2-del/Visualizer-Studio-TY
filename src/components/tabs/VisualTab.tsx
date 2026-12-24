@@ -19,10 +19,10 @@ const COLOR_MODES: Array<{ id: ColorMode; label: string }> = [
 export function VisualTab({ state, onUpdate, onApplyPreset }: VisualTabProps) {
   return (
     <div className="space-y-3">
-      {/* 15 Quick Presets */}
+      {/* 19 Quick Presets */}
       <CollapsibleSection
         title="Quick Presets"
-        subtitle="15 gaya siap pakai lintas genre"
+        subtitle="19 gaya siap pakai lintas genre"
         icon={<Zap className="h-3.5 w-3.5" />}
         badge={
           <span className="rounded bg-zinc-800 px-1.5 py-0.5 font-mono-num text-[10px] text-amber-300">
@@ -71,10 +71,10 @@ export function VisualTab({ state, onUpdate, onApplyPreset }: VisualTabProps) {
         </div>
       </CollapsibleSection>
 
-      {/* 13 Visualizer Modes including Jedag Jedug */}
+      {/* 15 Visualizer Modes including Jedag Jedug, Kaleidoscope & DNA Helix */}
       <CollapsibleSection
         title="Mode Visualizer"
-        subtitle="Termasuk Jedag Jedug beat drop"
+        subtitle="15 mode termasuk Mandala & DNA Helix"
         icon={<Waves className="h-3.5 w-3.5" />}
         badge={
           <span className="rounded bg-zinc-800 px-1.5 py-0.5 font-mono-num text-[10px] text-zinc-300">
@@ -279,6 +279,7 @@ export function VisualTab({ state, onUpdate, onApplyPreset }: VisualTabProps) {
           state.visualizerMode === "orbit_rings" ||
           state.visualizerMode === "pulse_sphere" ||
           state.visualizerMode === "prism_tunnel" ||
+          state.visualizerMode === "kaleidoscope" ||
           state.visualizerMode === "jedag_jedug" ||
           state.visualizerMode === "vinyl") && (
           <SliderField

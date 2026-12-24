@@ -22,20 +22,54 @@ import {
   type FastExportProgress,
 } from "./utils/fastVideoExport";
 import {
+  checkAudioAssetExists,
   clearAllStudioStorage,
+  deleteBrandingPreset,
   deleteMediaBlob,
   deleteNamedLibraryProject,
+  getBrowserStorageEstimate,
+  listBrandingPresets,
   listNamedLibraryProjects,
+  loadBrandingPreset,
   loadMediaBlob,
   loadNamedLibraryProject,
   loadProjectSnapshot,
+  saveBrandingPreset,
   saveMediaBlob,
   saveNamedLibraryProject,
   saveProjectSnapshot,
+  type SavedBrandingPreset,
   type SavedLibraryProject,
 } from "./utils/studioStorage";
+import {
+  buildMissingAudioNotice,
+  buildProjectAudioMeta,
+  dataUrlToAudioFile,
+  evaluateAudioStorageFit,
+  fileToAudioDataUrl,
+  formatAudioSize,
+  parseProjectAudioPayload,
+  type MissingAudioNotice,
+  type StudioProjectFilePayload,
+} from "./utils/projectAudio";
+import { applyBrandingConfig, extractBrandingConfig } from "./utils/brandingPresets";
 import { formatTime } from "./utils/lrc";
+import { MAX_TRIM_FADE_SEC, resolveTrimRange } from "./utils/audioTrim";
+import {
+  analyzeAudioFileHighlights,
+  type EnergyEnvelope,
+  type HighlightCandidate,
+  type HighlightWindowSec,
+} from "./utils/autoHighlight";
+import {
+  buildBatchExportItems,
+  computeOverallBatchPercent,
+  formatBatchFilename,
+  orderRatiosCanonical,
+  type BatchExportItem,
+} from "./utils/batchExport";
 import type {
+  AspectRatio,
   AudioMeterLevels,
   ExportSettings,
   LyricLine,
@@ -60,6 +94,7 @@ import {
   getExportBitrate,
   getExportDimensions,
 } from "./utils/visualizerMath";
+import { TAB_RESET_LABELS, resetTabState } from "./utils/tabReset";
 
 const STORAGE_KEY = "ty-visualizer-studio-v2";
 
@@ -139,6 +174,26 @@ function sanitizeStudioState(raw: unknown): StudioState {
       typeof parsed.lyricSize === "number" && Number.isFinite(parsed.lyricSize)
         ? Math.max(18, Math.min(75, parsed.lyricSize))
         : DEFAULT_STUDIO_STATE.lyricSize,
+    trimEnabled:
+      typeof parsed.trimEnabled === "boolean"
+        ? parsed.trimEnabled
+        : DEFAULT_STUDIO_STATE.trimEnabled,
+    trimStart:
+      typeof parsed.trimStart === "number" && Number.isFinite(parsed.trimStart)
+        ? Math.max(0, parsed.trimStart)
+        : DEFAULT_STUDIO_STATE.trimStart,
+    trimEnd:
+      typeof parsed.trimEnd === "number" && Number.isFinite(parsed.trimEnd)
+        ? Math.max(0, parsed.trimEnd)
+        : DEFAULT_STUDIO_STATE.trimEnd,
+    trimFadeInSec:
+      typeof parsed.trimFadeInSec === "number" && Number.isFinite(parsed.trimFadeInSec)
+        ? Math.max(0, Math.min(MAX_TRIM_FADE_SEC, parsed.trimFadeInSec))
+        : DEFAULT_STUDIO_STATE.trimFadeInSec,
+    trimFadeOutSec:
+      typeof parsed.trimFadeOutSec === "number" && Number.isFinite(parsed.trimFadeOutSec)
+        ? Math.max(0, Math.min(MAX_TRIM_FADE_SEC, parsed.trimFadeOutSec))
+        : DEFAULT_STUDIO_STATE.trimFadeOutSec,
   };
 }
 
@@ -248,6 +303,16 @@ export default function App() {
   >("idle");
   const [aiMessage, setAiMessage] = useState<string | null>(null);
 
+  // Auto Highlight state & per-file cached energy envelope
+  const [highlights, setHighlights] = useState<HighlightCandidate[]>([]);
+  const [highlightWindowSec, setHighlightWindowSec] = useState<HighlightWindowSec>(30);
+  const [isAnalyzingHighlights, setIsAnalyzingHighlights] = useState<boolean>(false);
+  const [highlightError, setHighlightError] = useState<string | null>(null);
+  const highlightCacheRef = useRef<{ file: File | null; envelope: EnergyEnvelope | null }>({
+    file: null,
+    envelope: null,
+  });
+
   // Export Video state
   const [exportOpen, setExportOpen] = useState<boolean>(false);
   const [exportMinimized, setExportMinimized] = useState<boolean>(false);
@@ -264,6 +329,9 @@ export default function App() {
   const [recordedDuration, setRecordedDuration] = useState<number>(0);
   const [downloadFilename, setDownloadFilename] = useState<string>("ty-visualizer.mp4");
   const [exportError, setExportError] = useState<string | null>(null);
+  const [batchEnabled, setBatchEnabled] = useState<boolean>(false);
+  const [batchRatios, setBatchRatios] = useState<AspectRatio[]>(["16:9", "9:16", "1:1"]);
+  const [batchItems, setBatchItems] = useState<BatchExportItem[]>([]);
   const videoFormatSupport = useMemo(() => chooseSupportedVideoFormat(), []);
   const fastExportSupported = useMemo(() => isFastWebCodecsSupported(), []);
 
@@ -271,6 +339,12 @@ export default function App() {
   const [saveStatus, setSaveStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
   const [lastSavedAt, setLastSavedAt] = useState<number | null>(null);
   const [savedProjects, setSavedProjects] = useState<SavedLibraryProject[]>([]);
+  const [brandingPresets, setBrandingPresets] = useState<SavedBrandingPreset[]>([]);
+  const [includeAudioInProject, setIncludeAudioInProject] = useState<boolean>(false);
+  const [missingAudioNotice, setMissingAudioNotice] = useState<MissingAudioNotice | null>(null);
+  const [storageQuotaBytes, setStorageQuotaBytes] = useState<number | null>(null);
+  const [storageUsageBytes, setStorageUsageBytes] = useState<number | null>(null);
+  const [audioAlreadyDeduplicated, setAudioAlreadyDeduplicated] = useState<boolean>(false);
 
   // Toast notice
   const [toast, setToast] = useState<string | null>(null);
@@ -289,12 +363,15 @@ export default function App() {
   const audioFileRef = useRef<File | null>(null);
   const hasHydratedRef = useRef<boolean>(false);
   const fastExportAbortRef = useRef<AbortController | null>(null);
+  const batchCancelRef = useRef<boolean>(false);
+  const pendingRelinkDurationRef = useRef<number | null>(null);
   const objectUrlsRef = useRef<string[]>([]);
 
   const stateRef = useRef<StudioState>(state);
   const showOpeningRef = useRef<boolean>(showOpening);
   const lyricsRef = useRef<LyricLine[]>(lyrics);
   const isRecordingRef = useRef<boolean>(false);
+  const cancelRecordingRef = useRef<boolean>(false);
   const exportSettingsRef = useRef<ExportSettings>(exportSettings);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const recordedChunksRef = useRef<Blob[]>([]);
@@ -378,6 +455,10 @@ export default function App() {
     if (isStandaloneApp || !supportsFullscreen) {
       setFsFallbackAllowed(true);
       setFsDismissed(true);
+    } else {
+      // Avoid calling requestFullscreen() automatically without a user gesture,
+      // which triggers a browser permission error in iframes and Chrome.
+      setFsFallbackAllowed(true);
     }
 
     const onFsChange = () => {
@@ -390,18 +471,6 @@ export default function App() {
       }
     };
     document.addEventListener("fullscreenchange", onFsChange);
-
-    if (!isStandaloneApp && !document.fullscreenElement && supportsFullscreen) {
-      rootEl
-        .requestFullscreen()
-        .then(() => {
-          setIsFullscreen(true);
-          setFsDismissed(true);
-        })
-        .catch(() => {
-          setFsFallbackAllowed(true);
-        });
-    }
 
     return () => {
       document.removeEventListener("fullscreenchange", onFsChange);
@@ -565,9 +634,38 @@ export default function App() {
       const ctx = canvas.getContext("2d");
       if (!ctx) return;
 
-      const { freq, time } = engine.getAnalysisData();
-      const playing = engine.isPlaying();
-      const songTime = engine.getCurrentTime();
+      const { freq, time, beatFreq } = engine.getAnalysisData();
+      let playing = engine.isPlaying();
+      let songTime = engine.getCurrentTime();
+
+      // Stop playback or real-time recording cleanly at active trim end point
+      if (playing && s.trimEnabled) {
+        const totalDur = engine.getDuration();
+        const trimRange = resolveTrimRange(s, totalDur);
+        if (trimRange.isTrimmed && totalDur > 0 && songTime >= trimRange.end) {
+          engine.pause();
+          engine.seek(trimRange.end);
+          songTime = trimRange.end;
+          playing = false;
+          setIsPlaying(false);
+          if (s.metroSyncPlayback) {
+            engine.stopMetronome();
+            setIsMetroPlaying(false);
+            setActiveBeat(-1);
+          }
+          if (isRecordingRef.current) {
+            const recorder = mediaRecorderRef.current;
+            if (recorder && recorder.state === "recording") {
+              try {
+                recorder.requestData();
+              } catch {
+                // ignore if already finalizing
+              }
+              recorder.stop();
+            }
+          }
+        }
+      }
 
       renderer.render({
         ctx,
@@ -577,6 +675,7 @@ export default function App() {
         elapsedSec: (now - startTs) / 1000,
         isPlaying: playing,
         freqData: freq,
+        beatFreqData: beatFreq,
         timeData: time,
         state: s,
         lyrics: lyricsRef.current,
@@ -628,6 +727,12 @@ export default function App() {
       setState((prev) => ({
         ...prev,
         ...preset.config,
+        // Keep active audio trim intact when switching visual presets
+        trimEnabled: prev.trimEnabled,
+        trimStart: prev.trimStart,
+        trimEnd: prev.trimEnd,
+        trimFadeInSec: prev.trimFadeInSec,
+        trimFadeOutSec: prev.trimFadeOutSec,
         activePreset: presetId,
       }));
       showToast(`Preset "${preset.name}" diterapkan`);
@@ -636,53 +741,88 @@ export default function App() {
   );
 
   const handleReset = useCallback(() => {
-    setState(DEFAULT_STUDIO_STATE);
-    showToast("Pengaturan dikembalikan ke standar Melancholic Slow Rock");
-  }, [showToast]);
+    setState((prev) => resetTabState(prev, activeTab));
+    if (activeTab === "mixer") {
+      setVolume(0.85);
+      setIsMuted(false);
+    }
+    showToast(`Pengaturan menu ${TAB_RESET_LABELS[activeTab]} dikembalikan ke standar`);
+  }, [activeTab, showToast]);
 
-  const attachAudioFile = useCallback((file: File, options?: { keepTitle?: boolean; silent?: boolean }) => {
-    const engine = audioEngineRef.current;
-    if (!engine) return;
-    const url = registerUrl(URL.createObjectURL(file));
-    const el = engine.loadAudioUrl(url);
-    el.onloadedmetadata = () => {
-      if (Number.isFinite(el.duration)) setDuration(el.duration);
-    };
-    el.onended = () => {
-      setIsPlaying(false);
-      if (stateRef.current.metroSyncPlayback) {
-        engine.stopMetronome();
-        setIsMetroPlaying(false);
-        setActiveBeat(-1);
-      }
-      if (isRecordingRef.current) {
-        const recorder = mediaRecorderRef.current;
-        if (recorder && recorder.state === "recording") {
-          try {
-            recorder.requestData();
-          } catch {
-            // ignore if browser already finalizing
+  const attachAudioFile = useCallback(
+    (file: File, options?: { keepTitle?: boolean; keepTrim?: boolean; silent?: boolean }) => {
+      const engine = audioEngineRef.current;
+      if (!engine) return;
+      const expectedDuration = pendingRelinkDurationRef.current;
+      pendingRelinkDurationRef.current = null;
+
+      const url = registerUrl(URL.createObjectURL(file));
+      const el = engine.loadAudioUrl(url);
+      el.onloadedmetadata = () => {
+        if (Number.isFinite(el.duration)) {
+          setDuration(el.duration);
+          if (
+            typeof expectedDuration === "number" &&
+            expectedDuration > 0 &&
+            Math.abs(el.duration - expectedDuration) > 2
+          ) {
+            const diff = Math.abs(el.duration - expectedDuration).toFixed(1);
+            showToast(`Durasi audio berbeda (±${diff} dtk) — periksa sinkronisasi lirik`);
           }
-          recorder.stop();
         }
-      }
-    };
+      };
+      el.onended = () => {
+        setIsPlaying(false);
+        if (stateRef.current.metroSyncPlayback) {
+          engine.stopMetronome();
+          setIsMetroPlaying(false);
+          setActiveBeat(-1);
+        }
+        if (isRecordingRef.current) {
+          const recorder = mediaRecorderRef.current;
+          if (recorder && recorder.state === "recording") {
+            try {
+              recorder.requestData();
+            } catch {
+              // ignore if browser already finalizing
+            }
+            recorder.stop();
+          }
+        }
+      };
 
-    const cleanTitle = file.name.replace(/\.[^/.]+$/, "").replace(/[_-]+/g, " ").trim();
-    audioFileRef.current = file;
-    setAudioFile(file);
-    setAudioName(file.name);
-    setCurrentTime(0);
-    setIsPlaying(false);
-    setAiStatus("idle");
-    setAiMessage(null);
-    if (!options?.keepTitle && cleanTitle) {
-      setState((prev) => ({ ...prev, songTitle: cleanTitle }));
-    }
-    if (!options?.silent) {
-      showToast(`Audio dimuat: ${file.name}`);
-    }
-  }, [showToast]);
+      const cleanTitle = file.name.replace(/\.[^/.]+$/, "").replace(/[_-]+/g, " ").trim();
+      audioFileRef.current = file;
+      setAudioFile(file);
+      setAudioName(file.name);
+      setMissingAudioNotice(null);
+      setCurrentTime(0);
+      setIsPlaying(false);
+      setAiStatus("idle");
+      setAiMessage(null);
+      setHighlights([]);
+      setHighlightError(null);
+      setIsAnalyzingHighlights(false);
+      highlightCacheRef.current = { file: null, envelope: null };
+      if (!options?.keepTitle && !options?.silent && !options?.keepTrim) {
+        setState((prev) => ({
+          ...prev,
+          ...(cleanTitle ? { songTitle: cleanTitle } : {}),
+          trimEnabled: false,
+          trimStart: 0,
+          trimEnd: 0,
+          trimFadeInSec: 0,
+          trimFadeOutSec: 0,
+        }));
+      } else if (!options?.keepTitle && cleanTitle) {
+        setState((prev) => ({ ...prev, songTitle: cleanTitle }));
+      }
+      if (!options?.silent) {
+        showToast(`Audio dimuat: ${file.name}`);
+      }
+    },
+    [showToast]
+  );
 
   const handleImportAudio = useCallback(
     (file: File) => {
@@ -846,13 +986,15 @@ export default function App() {
     let cancelled = false;
     const hydrate = async () => {
       try {
-        const [snapshot, projects, savedOpeningSound] = await Promise.all([
+        const [snapshot, projects, savedBrandings, savedOpeningSound] = await Promise.all([
           loadProjectSnapshot(),
           listNamedLibraryProjects(),
+          listBrandingPresets(),
           loadMediaBlob("openingSound"),
         ]);
         if (cancelled) return;
         setSavedProjects(projects);
+        setBrandingPresets(savedBrandings);
         if (savedOpeningSound) {
           setOpeningSoundFile(savedOpeningSound);
           setOpeningSoundName(savedOpeningSound.name);
@@ -932,8 +1074,18 @@ export default function App() {
       }
     } else {
       if (isCountingInRef.current) return;
+      const trimRange = resolveTrimRange(stateRef.current, engine.getDuration());
+      const nowPos = engine.getCurrentTime();
+      if (
+        trimRange.isTrimmed &&
+        (nowPos < trimRange.start - 0.05 || nowPos >= trimRange.end - 0.1)
+      ) {
+        engine.seek(trimRange.start);
+        setCurrentTime(trimRange.start);
+      }
+      const startThreshold = trimRange.isTrimmed ? trimRange.start + 0.25 : 0.25;
       const countInBars = stateRef.current.metroCountInBars;
-      if (countInBars > 0 && engine.getCurrentTime() < 0.25) {
+      if (countInBars > 0 && engine.getCurrentTime() < startThreshold) {
         isCountingInRef.current = true;
         showToast(`Count-in ${countInBars} bar...`);
         await engine.playCountIn(countInBars);
@@ -1001,6 +1153,102 @@ export default function App() {
     if (!engine) return;
     engine.seek(timeSec);
     setCurrentTime(engine.getCurrentTime());
+  }, []);
+
+  const handlePlayTrimPreview = useCallback(async () => {
+    const engine = audioEngineRef.current;
+    if (!engine || !engine.hasAudio()) return;
+    const range = resolveTrimRange(stateRef.current, engine.getDuration());
+    engine.seek(range.start);
+    setCurrentTime(range.start);
+    await engine.play();
+    setIsPlaying(true);
+    if (stateRef.current.metroSyncPlayback && !engine.isMetronomeRunning()) {
+      await engine.startMetronome();
+      setIsMetroPlaying(true);
+    }
+  }, []);
+
+  const handleResetTrim = useCallback(() => {
+    setState((prev) => ({
+      ...prev,
+      trimEnabled: false,
+      trimStart: 0,
+      trimEnd: 0,
+      trimFadeInSec: 0,
+      trimFadeOutSec: 0,
+    }));
+    showToast("Pemotongan audio direset ke durasi penuh");
+  }, [showToast]);
+
+  const handleRunAutoHighlight = useCallback(
+    async (requestedWindow?: HighlightWindowSec) => {
+      const file = audioFileRef.current;
+      if (!file) {
+        showToast("Import file audio terlebih dahulu");
+        return;
+      }
+      const winSec = requestedWindow ?? highlightWindowSec;
+      setHighlightWindowSec(winSec);
+      setHighlightError(null);
+      setIsAnalyzingHighlights(true);
+      try {
+        const cached =
+          highlightCacheRef.current.file === file ? highlightCacheRef.current.envelope : null;
+        const result = await analyzeAudioFileHighlights(file, winSec, cached, 3);
+        // Ignore stale result if user swapped audio while decoding
+        if (audioFileRef.current !== file) return;
+        highlightCacheRef.current = { file, envelope: result.envelope };
+        setHighlights(result.candidates);
+        if (result.candidates.length > 0) {
+          showToast(
+            `${result.candidates.length} rekomendasi highlight (${winSec} dtk) siap dipakai`,
+          );
+        } else {
+          setHighlightError("Tidak ditemukan segmen highlight pada audio ini.");
+        }
+      } catch (err) {
+        if (audioFileRef.current !== file) return;
+        setHighlightError(
+          err instanceof Error
+            ? err.message
+            : "Gagal menganalisis file audio untuk Auto Highlight.",
+        );
+      } finally {
+        if (audioFileRef.current === file) {
+          setIsAnalyzingHighlights(false);
+        }
+      }
+    },
+    [highlightWindowSec, showToast],
+  );
+
+  const handleApplyHighlight = useCallback(
+    (candidate: HighlightCandidate) => {
+      setState((prev) => ({
+        ...prev,
+        trimEnabled: true,
+        trimStart: Number(candidate.startSec.toFixed(2)),
+        trimEnd: Number(candidate.endSec.toFixed(2)),
+      }));
+      showToast(
+        `${candidate.label} diterapkan (${formatTime(candidate.startSec)} – ${formatTime(candidate.endSec)})`,
+      );
+    },
+    [showToast],
+  );
+
+  const handlePreviewHighlight = useCallback(async (candidate: HighlightCandidate) => {
+    const engine = audioEngineRef.current;
+    if (!engine || !engine.hasAudio()) return;
+    engine.seek(candidate.startSec);
+    setCurrentTime(candidate.startSec);
+    await engine.play();
+    setIsPlaying(true);
+    if (stateRef.current.metroSyncPlayback && !engine.isMetronomeRunning()) {
+      await engine.startMetronome();
+      setIsMetroPlaying(true);
+    }
   }, []);
 
   // Lyric Fine-Tuning handlers
@@ -1077,14 +1325,69 @@ export default function App() {
     showToast("Snapshot PNG berhasil disimpan");
   }, [showToast]);
 
-  // Save / Load Studio Project JSON
-  const handleSaveProject = useCallback(() => {
-    const payload = {
-      version: 2,
+  const refreshProjectStorageInfo = useCallback(async () => {
+    const est = await getBrowserStorageEstimate();
+    setStorageQuotaBytes(est.quotaBytes);
+    setStorageUsageBytes(est.usageBytes);
+    const activeAudio = audioFileRef.current;
+    if (activeAudio) {
+      const check = await checkAudioAssetExists(activeAudio);
+      setAudioAlreadyDeduplicated(check.exists);
+    } else {
+      setAudioAlreadyDeduplicated(false);
+    }
+  }, []);
+
+  const handleRelinkProjectAudio = useCallback(
+    (file: File) => {
+      pendingRelinkDurationRef.current = missingAudioNotice?.expectedDurationSec ?? null;
+      attachAudioFile(file, { keepTitle: true, keepTrim: true });
+      void saveMediaBlob("audio", file, file.name).catch(() => {});
+      void refreshProjectStorageInfo();
+    },
+    [attachAudioFile, missingAudioNotice, refreshProjectStorageInfo]
+  );
+
+  // Save / Load Studio Project JSON (with optional embedded audio)
+  const handleSaveProject = useCallback(async () => {
+    const activeAudio = audioFileRef.current;
+    const activeDuration = audioEngineRef.current?.getDuration() ?? 0;
+    const audioMeta = activeAudio
+      ? buildProjectAudioMeta(activeAudio, { durationSec: activeDuration })
+      : null;
+
+    let embeddedAudio: StudioProjectFilePayload["embeddedAudio"] = null;
+    if (includeAudioInProject && activeAudio && audioMeta) {
+      const fit = evaluateAudioStorageFit({
+        fileSizeBytes: activeAudio.size,
+        mode: "json",
+      });
+      if (fit.level === "blocked") {
+        showToast(
+          fit.message ||
+            "Audio terlalu besar untuk disematkan ke file .JSON. Matikan opsi Include Audio."
+        );
+        return;
+      }
+      try {
+        const dataUrl = await fileToAudioDataUrl(activeAudio);
+        embeddedAudio = { ...audioMeta, dataUrl };
+      } catch {
+        showToast("Gagal membaca file audio untuk disimpan ke .JSON");
+        return;
+      }
+    }
+
+    const payload: StudioProjectFilePayload = {
+      version: embeddedAudio ? 3 : 2,
       savedAt: new Date().toISOString(),
       state,
       rawLyricsText,
+      includeAudio: Boolean(embeddedAudio),
+      audioMeta,
+      ...(embeddedAudio ? { embeddedAudio } : {}),
     };
+
     const blob = new Blob([JSON.stringify(payload, null, 2)], {
       type: "application/json;charset=utf-8",
     });
@@ -1095,17 +1398,41 @@ export default function App() {
     a.download = `${slug}.json`;
     a.click();
     URL.revokeObjectURL(url);
-    showToast("Proyek studio (.json) berhasil disimpan");
-  }, [state, rawLyricsText, showToast]);
+    showToast(
+      embeddedAudio
+        ? `Proyek (.json) + audio (${formatAudioSize(activeAudio!.size)}) berhasil disimpan`
+        : "Proyek studio (.json) berhasil disimpan (tanpa file audio)"
+    );
+  }, [includeAudioInProject, state, rawLyricsText, showToast]);
 
   const handleSaveNamedProject = useCallback(
     async (name: string) => {
       try {
-        await saveNamedLibraryProject({
+        const activeAudio = audioFileRef.current;
+        if (includeAudioInProject && activeAudio) {
+          const est = await getBrowserStorageEstimate();
+          const check = await checkAudioAssetExists(activeAudio);
+          const fit = evaluateAudioStorageFit({
+            fileSizeBytes: activeAudio.size,
+            mode: "library",
+            quotaBytes: est.quotaBytes,
+            usageBytes: est.usageBytes,
+            alreadyDeduplicated: check.exists,
+          });
+          if (fit.level === "blocked") {
+            showToast(fit.message || "Ruang browser tidak cukup untuk menyimpan audio.");
+            return;
+          }
+        }
+
+        const saved = await saveNamedLibraryProject({
           name,
           state: stateRef.current,
+          includeAudio: includeAudioInProject,
+          rawLyricsText,
+          audioDurationSec: audioEngineRef.current?.getDuration() ?? 0,
           files: {
-            audio: audioFileRef.current,
+            audio: activeAudio,
             bgImage: bgImageFileRef.current,
             bgVideo: bgVideoFileRef.current,
             logo: logoFileRef.current,
@@ -1113,12 +1440,28 @@ export default function App() {
         });
         const list = await listNamedLibraryProjects();
         setSavedProjects(list);
-        showToast(`Proyek "${name}" tersimpan di browser`);
-      } catch {
-        showToast("Gagal menyimpan proyek ke penyimpanan browser");
+        void refreshProjectStorageInfo();
+        if (includeAudioInProject && activeAudio) {
+          showToast(
+            saved.audioDeduplicated
+              ? `Proyek "${name}" tersimpan (audio digunakan ulang tanpa duplikasi)`
+              : `Proyek "${name}" + audio (${formatAudioSize(activeAudio.size)}) tersimpan`
+          );
+        } else {
+          showToast(`Proyek "${name}" tersimpan (tanpa file audio)`);
+        }
+      } catch (err) {
+        const isQuota =
+          err instanceof DOMException &&
+          (err.name === "QuotaExceededError" || err.name === "NS_ERROR_DOM_QUOTA_REACHED");
+        showToast(
+          isQuota
+            ? "Penyimpanan browser penuh. Hapus proyek lama atau matikan Include Audio."
+            : "Gagal menyimpan proyek ke penyimpanan browser"
+        );
       }
     },
-    [showToast]
+    [includeAudioInProject, rawLyricsText, refreshProjectStorageInfo, showToast]
   );
 
   const handleOpenNamedProject = useCallback(
@@ -1129,10 +1472,14 @@ export default function App() {
           showToast("Proyek tidak ditemukan");
           return;
         }
-        setState((prev) => ({ ...prev, ...loaded.summary.state }));
-        if (loaded.files.audio) {
-          attachAudioFile(loaded.files.audio, { keepTitle: true, silent: true });
-          void saveMediaBlob("audio", loaded.files.audio, loaded.files.audio.name).catch(() => {});
+        setState((prev) => ({ ...prev, ...sanitizeStudioState(loaded.summary.state) }));
+        if (typeof loaded.summary.rawLyricsText === "string") {
+          setRawLyricsText(loaded.summary.rawLyricsText);
+          setLyrics(
+            hasLrcTimestamps(loaded.summary.rawLyricsText)
+              ? parseLrc(loaded.summary.rawLyricsText)
+              : plainTextToDraftLyrics(loaded.summary.rawLyricsText, 5)
+          );
         }
         if (loaded.files.bgImage) {
           attachBgImage(loaded.files.bgImage, true);
@@ -1146,12 +1493,43 @@ export default function App() {
           attachLogo(loaded.files.logo, true);
           void saveMediaBlob("logo", loaded.files.logo, loaded.files.logo.name).catch(() => {});
         }
-        showToast(`Proyek "${loaded.summary.name}" dibuka`);
+
+        if (loaded.files.audio) {
+          attachAudioFile(loaded.files.audio, { keepTitle: true, keepTrim: true, silent: true });
+          void saveMediaBlob("audio", loaded.files.audio, loaded.files.audio.name).catch(() => {});
+          setMissingAudioNotice(null);
+          showToast(`Proyek "${loaded.summary.name}" dibuka`);
+        } else {
+          const expectedName = loaded.summary.audioMeta?.name ?? loaded.summary.audioName ?? null;
+          const expectedSize = loaded.summary.audioMeta?.size ?? null;
+          const currentMatches = Boolean(
+            audioFileRef.current &&
+              expectedName &&
+              audioFileRef.current.name === expectedName &&
+              (!expectedSize || audioFileRef.current.size === expectedSize)
+          );
+          const notice = buildMissingAudioNotice({
+            source: "library",
+            projectName: loaded.summary.name,
+            includeAudio: loaded.summary.includeAudio,
+            audioMeta: loaded.summary.audioMeta,
+            legacyAudioName: loaded.summary.audioName,
+            hadAudioFlag: loaded.summary.hasAudio,
+            hasResolvedAudio: currentMatches,
+          });
+          setMissingAudioNotice(notice);
+          showToast(
+            notice
+              ? `Proyek "${loaded.summary.name}" dibuka — file audio perlu dipilih ulang`
+              : `Proyek "${loaded.summary.name}" dibuka`
+          );
+        }
+        void refreshProjectStorageInfo();
       } catch {
         showToast("Gagal membuka proyek");
       }
     },
-    [attachAudioFile, attachBgImage, attachBgVideo, attachLogo, showToast]
+    [attachAudioFile, attachBgImage, attachBgVideo, attachLogo, refreshProjectStorageInfo, showToast]
   );
 
   const handleDeleteNamedProject = useCallback(
@@ -1159,7 +1537,69 @@ export default function App() {
       await deleteNamedLibraryProject(id);
       const list = await listNamedLibraryProjects();
       setSavedProjects(list);
+      void refreshProjectStorageInfo();
       showToast("Proyek dihapus dari penyimpanan browser");
+    },
+    [refreshProjectStorageInfo, showToast]
+  );
+
+  const handleSaveBrandingPreset = useCallback(
+    async (name: string): Promise<boolean> => {
+      const config = extractBrandingConfig(stateRef.current);
+      await saveBrandingPreset({
+        name,
+        config,
+        logoFile: logoFileRef.current,
+      });
+      const list = await listBrandingPresets();
+      setBrandingPresets(list);
+      showToast(`Preset branding "${name}" tersimpan`);
+      return true;
+    },
+    [showToast]
+  );
+
+  const handleOverwriteBrandingPreset = useCallback(
+    async (id: string, name: string): Promise<void> => {
+      const config = extractBrandingConfig(stateRef.current);
+      await saveBrandingPreset({
+        id,
+        name,
+        config,
+        logoFile: logoFileRef.current,
+      });
+      const list = await listBrandingPresets();
+      setBrandingPresets(list);
+      showToast(`Preset branding "${name}" diperbarui`);
+    },
+    [showToast]
+  );
+
+  const handleApplyBrandingPreset = useCallback(
+    async (id: string): Promise<void> => {
+      const loaded = await loadBrandingPreset(id);
+      if (!loaded) {
+        showToast("Preset branding tidak ditemukan");
+        return;
+      }
+      setState((prev) => applyBrandingConfig(prev, loaded.summary.config));
+      if (loaded.logoFile) {
+        attachLogo(loaded.logoFile, true);
+        void saveMediaBlob("logo", loaded.logoFile, loaded.logoFile.name).catch(() => {});
+      } else {
+        handleClearLogo();
+      }
+      showToast(`Branding "${loaded.summary.name}" diterapkan`);
+    },
+    [attachLogo, handleClearLogo, showToast]
+  );
+
+  const handleDeleteBrandingPreset = useCallback(
+    async (id: string): Promise<void> => {
+      await deleteBrandingPreset(id);
+      const list = await listBrandingPresets();
+      setBrandingPresets(list);
+      showToast("Preset branding dihapus");
     },
     [showToast]
   );
@@ -1169,6 +1609,9 @@ export default function App() {
     window.localStorage.removeItem(STORAGE_KEY);
     window.localStorage.removeItem(`${STORAGE_KEY}-lyrics`);
     setSavedProjects([]);
+    setBrandingPresets([]);
+    setAudioAlreadyDeduplicated(false);
+    setMissingAudioNotice(null);
     setLastSavedAt(null);
     setSaveStatus("idle");
     handleClearBgMedia();
@@ -1176,42 +1619,88 @@ export default function App() {
     setState(DEFAULT_STUDIO_STATE);
     setLyrics([]);
     setRawLyricsText("");
+    void refreshProjectStorageInfo();
     showToast("Semua data tersimpan di browser telah dibersihkan");
-  }, [handleClearBgMedia, handleClearLogo, showToast]);
+  }, [handleClearBgMedia, handleClearLogo, refreshProjectStorageInfo, showToast]);
 
   const handleLoadProject = useCallback(
     async (file: File) => {
       try {
         const text = await file.text();
-        const parsed = JSON.parse(text) as {
+        const raw = JSON.parse(text) as {
           state?: Partial<StudioState>;
           rawLyricsText?: string;
         };
-        if (parsed.state && typeof parsed.state === "object") {
+        if (raw.state && typeof raw.state === "object") {
           setState((prev) => ({
             ...prev,
-            ...parsed.state,
+            ...sanitizeStudioState(raw.state),
             bgPreset:
-              parsed.state?.bgPreset === "custom_image" ||
-              parsed.state?.bgPreset === "custom_video"
+              raw.state?.bgPreset === "custom_image" ||
+              raw.state?.bgPreset === "custom_video"
                 ? prev.bgPreset
-                : (parsed.state?.bgPreset ?? prev.bgPreset),
+                : (raw.state?.bgPreset ?? prev.bgPreset),
           }));
         }
-        if (typeof parsed.rawLyricsText === "string") {
-          setRawLyricsText(parsed.rawLyricsText);
+        if (typeof raw.rawLyricsText === "string") {
+          setRawLyricsText(raw.rawLyricsText);
           setLyrics(
-            hasLrcTimestamps(parsed.rawLyricsText)
-              ? parseLrc(parsed.rawLyricsText)
-              : plainTextToDraftLyrics(parsed.rawLyricsText, 5)
+            hasLrcTimestamps(raw.rawLyricsText)
+              ? parseLrc(raw.rawLyricsText)
+              : plainTextToDraftLyrics(raw.rawLyricsText, 5)
           );
         }
-        showToast(`Proyek dimuat: ${file.name}`);
+
+        const audioPayload = parseProjectAudioPayload(raw);
+        let resolvedAudio = false;
+        let hadEmbeddedError = false;
+        if (audioPayload.embeddedAudio) {
+          try {
+            const restoredFile = dataUrlToAudioFile(
+              audioPayload.embeddedAudio.dataUrl,
+              audioPayload.embeddedAudio
+            );
+            attachAudioFile(restoredFile, { keepTitle: true, keepTrim: true, silent: true });
+            void saveMediaBlob("audio", restoredFile, restoredFile.name).catch(() => {});
+            resolvedAudio = true;
+            setMissingAudioNotice(null);
+          } catch {
+            hadEmbeddedError = true;
+          }
+        }
+
+        if (!resolvedAudio) {
+          const expectedName = audioPayload.audioMeta?.name ?? null;
+          const expectedSize = audioPayload.audioMeta?.size ?? null;
+          const currentMatches = Boolean(
+            audioFileRef.current &&
+              expectedName &&
+              audioFileRef.current.name === expectedName &&
+              (!expectedSize || audioFileRef.current.size === expectedSize)
+          );
+          const notice = buildMissingAudioNotice({
+            source: "json",
+            projectName: file.name.replace(/\.json$/i, ""),
+            includeAudio: audioPayload.includeAudio,
+            audioMeta: audioPayload.audioMeta,
+            hadAudioFlag: hadEmbeddedError || audioPayload.includeAudio === true,
+            hasResolvedAudio: currentMatches,
+          });
+          setMissingAudioNotice(notice);
+          showToast(
+            notice
+              ? `Proyek dimuat: ${file.name} — file audio perlu dipilih ulang`
+              : `Proyek dimuat: ${file.name}`
+          );
+        } else {
+          showToast(`Proyek + audio dimuat: ${file.name}`);
+        }
+        void refreshProjectStorageInfo();
       } catch {
         showToast("File proyek tidak valid");
       }
     },
-    [showToast]
+    [attachAudioFile, refreshProjectStorageInfo, showToast]
   );
 
   // Studio Keyboard Shortcuts (Space play/pause, Arrows seek, M mute, T tap-sync)
@@ -1379,14 +1868,29 @@ export default function App() {
         : new MediaRecorder(combinedStream);
 
       recordedChunksRef.current = [];
+      cancelRecordingRef.current = false;
       recorder.ondataavailable = (ev) => {
-        if (ev.data && ev.data.size > 0) recordedChunksRef.current.push(ev.data);
+        if (ev.data && ev.data.size > 0 && !cancelRecordingRef.current) {
+          recordedChunksRef.current.push(ev.data);
+        }
       };
       recorder.onstop = async () => {
+        const wasCanceled = cancelRecordingRef.current;
+        cancelRecordingRef.current = false;
         isRecordingRef.current = false;
+        mediaRecorderRef.current = null;
         setIsRecording(false);
         setFastExportProgress(null);
         setExportMinimized(false);
+        if (wasCanceled) {
+          recordedChunksRef.current = [];
+          setDownloadBlob(null);
+          setDownloadUrl(null);
+          setRecordedDuration(0);
+          setRecordingElapsed(0);
+          showToast("Rekaman dibatalkan (tidak disimpan)");
+          return;
+        }
         setExportOpen(true);
         const wallElapsedMs = Math.max(0, performance.now() - recordStartRef.current);
         const songElapsedSec = Math.max(
@@ -1401,7 +1905,12 @@ export default function App() {
         const slug = (stateRef.current.songTitle || "visualizer")
           .toLowerCase()
           .replace(/[^a-z0-9]+/g, "-");
-        const finalFilename = `${slug}-${exportSettingsRef.current.resolution}.${format.ext}`;
+        const activeTrim = resolveTrimRange(
+          stateRef.current,
+          audioEngineRef.current?.getDuration() ?? 0,
+        );
+        const clipSuffix = activeTrim.isTrimmed ? "-clip" : "";
+        const finalFilename = `${slug}-${exportSettingsRef.current.resolution}${clipSuffix}.${format.ext}`;
         setDownloadBlob(fixedBlob);
         setRecordedDuration(durationMs / 1000);
         setDownloadUrl(url);
@@ -1410,10 +1919,12 @@ export default function App() {
         showToast(`Rekaman selesai & video ${format.ext.toUpperCase()} otomatis diunduh`);
       };
 
-      engine.seek(0);
+      const trimForRec = resolveTrimRange(stateRef.current, engine.getDuration());
+      const startPos = trimForRec.isTrimmed ? trimForRec.start : 0;
+      engine.seek(startPos);
       isRecordingRef.current = true;
       recordStartRef.current = performance.now();
-      recordSongStartTimeRef.current = 0;
+      recordSongStartTimeRef.current = startPos;
       setDownloadBlob(null);
       setRecordedDuration(0);
       setRecordingElapsed(0);
@@ -1435,6 +1946,12 @@ export default function App() {
   // Fast Background WebCodecs Export with seamless MediaRecorder fallback
   const handleStartRecording = useCallback(async () => {
     setExportError(null);
+    setBatchItems((prev) => {
+      for (const item of prev) {
+        if (item.downloadUrl) URL.revokeObjectURL(item.downloadUrl);
+      }
+      return [];
+    });
     if (downloadUrl) {
       URL.revokeObjectURL(downloadUrl);
       setDownloadUrl(null);
@@ -1464,6 +1981,10 @@ export default function App() {
       });
 
       try {
+        const trimRange = resolveTrimRange(
+          stateRef.current,
+          audioEngineRef.current?.getDuration() ?? 0,
+        );
         const result = await exportVideoFastBackground({
           audioFile: activeAudio,
           width: dims.width,
@@ -1476,6 +1997,14 @@ export default function App() {
           bgVideoEl: bgVideoRef.current,
           logoImageEl: logoImageRef.current ?? defaultLogoImageRef.current,
           presetBgImages: new Map(),
+          trim: trimRange.isTrimmed
+            ? {
+                startSec: trimRange.start,
+                endSec: trimRange.end,
+                fadeInSec: trimRange.fadeInSec,
+                fadeOutSec: trimRange.fadeOutSec,
+              }
+            : undefined,
           signal: abort.signal,
           onProgress: (p) => {
             setFastExportProgress(p);
@@ -1487,7 +2016,8 @@ export default function App() {
         const slug = (stateRef.current.songTitle || "visualizer")
           .toLowerCase()
           .replace(/[^a-z0-9]+/g, "-");
-        const finalFilename = `${slug}-${exportSettings.resolution}.${result.extension}`;
+        const clipSuffix = trimRange.isTrimmed ? "-clip" : "";
+        const finalFilename = `${slug}-${exportSettings.resolution}${clipSuffix}.${result.extension}`;
         setDownloadBlob(result.blob);
         setRecordedDuration(result.durationSec);
         setDownloadUrl(url);
@@ -1535,6 +2065,201 @@ export default function App() {
     triggerDownload,
   ]);
 
+  const handleToggleBatchRatio = useCallback((ratio: AspectRatio) => {
+    setBatchRatios((prev) => {
+      const exists = prev.includes(ratio);
+      const next = exists ? prev.filter((r) => r !== ratio) : [...prev, ratio];
+      return orderRatiosCanonical(next);
+    });
+  }, []);
+
+  const handleStartBatchExport = useCallback(async () => {
+    const activeAudio = audioFileRef.current;
+    const orderedRatios = orderRatiosCanonical(batchRatios);
+    if (!activeAudio) {
+      setExportError("Upload audio terlebih dahulu sebelum menjalankan Batch Export.");
+      return;
+    }
+    if (!fastExportSupported) {
+      setExportError("Browser Anda belum mendukung WebCodecs untuk Batch Export cepat.");
+      return;
+    }
+    if (orderedRatios.length === 0) {
+      setExportError("Pilih minimal satu rasio video untuk Batch Export.");
+      return;
+    }
+
+    setExportError(null);
+    if (downloadUrl) {
+      URL.revokeObjectURL(downloadUrl);
+      setDownloadUrl(null);
+    }
+    setDownloadBlob(null);
+    setRecordedDuration(0);
+    setRecordingElapsed(0);
+    setBatchItems((prev) => {
+      for (const item of prev) {
+        if (item.downloadUrl) URL.revokeObjectURL(item.downloadUrl);
+      }
+      return [];
+    });
+
+    const trimRange = resolveTrimRange(
+      stateRef.current,
+      audioEngineRef.current?.getDuration() ?? 0,
+    );
+    const initialItems = buildBatchExportItems(
+      orderedRatios,
+      exportSettings.resolution,
+      stateRef.current.songTitle,
+      trimRange.isTrimmed,
+      "mp4",
+    );
+
+    batchCancelRef.current = false;
+    isRecordingRef.current = true;
+    setIsRecording(true);
+    setBatchItems(initialItems);
+
+    let doneCount = 0;
+    let errorCount = 0;
+    let cancelled = false;
+
+    for (const item of initialItems) {
+      if (batchCancelRef.current) {
+        cancelled = true;
+        break;
+      }
+
+      setBatchItems((prev) =>
+        prev.map((it) => (it.id === item.id ? { ...it, status: "rendering", percent: 2 } : it)),
+      );
+      setFastExportProgress({
+        phase: "preparing",
+        percent: 2,
+        renderedFrames: 0,
+        totalFrames: 1,
+        elapsedSec: 0,
+        etaSec: 0,
+        speedMultiplier: 0,
+        containerLabel: "MP4",
+      });
+
+      const abort = new AbortController();
+      fastExportAbortRef.current = abort;
+
+      try {
+        const result = await exportVideoFastBackground({
+          audioFile: activeAudio,
+          width: item.width,
+          height: item.height,
+          fps: exportSettings.fps,
+          // Shallow clone preserves live preview canvas aspect ratio
+          state: { ...stateRef.current, aspectRatio: item.aspectRatio },
+          lyrics: lyricsRef.current,
+          rendererFactory: () => new VisualizerRenderer(),
+          bgImageEl: bgImageRef.current,
+          bgVideoEl: bgVideoRef.current,
+          logoImageEl: logoImageRef.current ?? defaultLogoImageRef.current,
+          presetBgImages: new Map(),
+          trim: trimRange.isTrimmed
+            ? {
+                startSec: trimRange.start,
+                endSec: trimRange.end,
+                fadeInSec: trimRange.fadeInSec,
+                fadeOutSec: trimRange.fadeOutSec,
+              }
+            : undefined,
+          signal: abort.signal,
+          onProgress: (p) => {
+            setFastExportProgress(p);
+            setRecordingElapsed(p.elapsedSec);
+            setBatchItems((prev) =>
+              prev.map((it) => (it.id === item.id ? { ...it, percent: p.percent } : it)),
+            );
+          },
+        });
+
+        const url = URL.createObjectURL(result.blob);
+        objectUrlsRef.current.push(url);
+        const finalFilename = formatBatchFilename(
+          stateRef.current.songTitle,
+          item.aspectRatio,
+          exportSettings.resolution,
+          trimRange.isTrimmed,
+          result.extension,
+        );
+
+        doneCount += 1;
+        setBatchItems((prev) =>
+          prev.map((it) =>
+            it.id === item.id
+              ? {
+                  ...it,
+                  status: "done",
+                  percent: 100,
+                  filename: finalFilename,
+                  downloadUrl: url,
+                  sizeBytes: result.blob.size,
+                  durationSec: result.durationSec,
+                }
+              : it,
+          ),
+        );
+        triggerDownload(url, finalFilename);
+      } catch (err) {
+        if (err instanceof DOMException && err.name === "AbortError") {
+          cancelled = true;
+          setBatchItems((prev) =>
+            prev.map((it) =>
+              it.status === "rendering" || it.status === "pending"
+                ? { ...it, status: "cancelled" }
+                : it,
+            ),
+          );
+          break;
+        }
+        errorCount += 1;
+        const msg =
+          err instanceof Error && err.message === "WEBCODECS_UNSUPPORTED"
+            ? "WebCodecs tidak tersedia"
+            : err instanceof Error
+              ? err.message
+              : "Gagal merender rasio ini";
+        setBatchItems((prev) =>
+          prev.map((it) => (it.id === item.id ? { ...it, status: "error", error: msg } : it)),
+        );
+      } finally {
+        fastExportAbortRef.current = null;
+      }
+    }
+
+    if (cancelled) {
+      setBatchItems((prev) =>
+        prev.map((it) =>
+          it.status === "rendering" || it.status === "pending" ? { ...it, status: "cancelled" } : it,
+        ),
+      );
+      showToast(
+        doneCount > 0
+          ? `Batch dibatalkan (${doneCount} video sudah diunduh)`
+          : "Batch export dibatalkan",
+      );
+    } else if (errorCount === 0) {
+      showToast(`Batch export selesai: ${doneCount} video otomatis diunduh`);
+    } else {
+      showToast(`Batch selesai: ${doneCount} berhasil, ${errorCount} gagal`);
+    }
+
+    fastExportAbortRef.current = null;
+    batchCancelRef.current = false;
+    isRecordingRef.current = false;
+    setIsRecording(false);
+    setFastExportProgress(null);
+    setExportMinimized(false);
+    setExportOpen(true);
+  }, [batchRatios, downloadUrl, exportSettings, fastExportSupported, showToast, triggerDownload]);
+
   const handleStopRecording = useCallback(() => {
     if (fastExportAbortRef.current) {
       fastExportAbortRef.current.abort();
@@ -1559,10 +2284,88 @@ export default function App() {
     setIsPlaying(false);
   }, []);
 
+  const handleCancelRecording = useCallback(() => {
+    setExportMinimized(false);
+    setExportError(null);
+    batchCancelRef.current = true;
+    if (fastExportAbortRef.current) {
+      fastExportAbortRef.current.abort();
+      fastExportAbortRef.current = null;
+      isRecordingRef.current = false;
+      setIsRecording(false);
+      setFastExportProgress(null);
+      setDownloadBlob(null);
+      setDownloadUrl(null);
+      setRecordedDuration(0);
+      setRecordingElapsed(0);
+      setBatchItems((prev) =>
+        prev.map((it) =>
+          it.status === "rendering" || it.status === "pending" ? { ...it, status: "cancelled" } : it,
+        ),
+      );
+      return;
+    }
+    const recorder = mediaRecorderRef.current;
+    if (recorder && recorder.state === "recording") {
+      cancelRecordingRef.current = true;
+      recordedChunksRef.current = [];
+      try {
+        recorder.stop();
+      } catch {
+        cancelRecordingRef.current = false;
+        isRecordingRef.current = false;
+        mediaRecorderRef.current = null;
+        setIsRecording(false);
+        setDownloadBlob(null);
+        setDownloadUrl(null);
+        setRecordedDuration(0);
+        setRecordingElapsed(0);
+        showToast("Rekaman dibatalkan (tidak disimpan)");
+      }
+    } else {
+      isRecordingRef.current = false;
+      setIsRecording(false);
+      setFastExportProgress(null);
+      setDownloadBlob(null);
+      setDownloadUrl(null);
+      setRecordedDuration(0);
+      setRecordingElapsed(0);
+    }
+    audioEngineRef.current?.pause();
+    if (stateRef.current.metroSyncPlayback) {
+      audioEngineRef.current?.stopMetronome();
+      setIsMetroPlaying(false);
+      setActiveBeat(-1);
+    }
+    setIsPlaying(false);
+  }, [showToast]);
+
   const resolutionLabel = useMemo(() => {
     const d = getExportDimensions(state.aspectRatio, exportSettings.resolution);
     return `${d.width}×${d.height}`;
   }, [state.aspectRatio, exportSettings.resolution]);
+
+  const activeTrimRange = useMemo(
+    () =>
+      resolveTrimRange(
+        {
+          trimEnabled: state.trimEnabled,
+          trimStart: state.trimStart,
+          trimEnd: state.trimEnd,
+          trimFadeInSec: state.trimFadeInSec,
+          trimFadeOutSec: state.trimFadeOutSec,
+        },
+        duration,
+      ),
+    [
+      state.trimEnabled,
+      state.trimStart,
+      state.trimEnd,
+      state.trimFadeInSec,
+      state.trimFadeOutSec,
+      duration,
+    ],
+  );
 
   return (
     <div className="studio-app-shell flex h-[100dvh] flex-col overflow-hidden bg-[#09090b] text-zinc-100">
@@ -1583,7 +2386,7 @@ export default function App() {
         onImportOpeningSound={handleImportOpeningSound}
         onClearOpeningSound={handleClearOpeningSound}
         onReplayOpening={handleReplayOpening}
-        onSaveProject={handleSaveProject}
+        onSaveProject={() => void handleSaveProject()}
         onLoadProject={(f) => void handleLoadProject(f)}
         onSaveNamedProject={handleSaveNamedProject}
         onOpenNamedProject={handleOpenNamedProject}
@@ -1595,6 +2398,14 @@ export default function App() {
           setExportMinimized(false);
           setExportOpen(true);
         }}
+        includeAudioInProject={includeAudioInProject}
+        onToggleIncludeAudio={setIncludeAudioInProject}
+        audioFileName={audioFile?.name ?? null}
+        audioFileSizeBytes={audioFile?.size ?? 0}
+        storageQuotaBytes={storageQuotaBytes}
+        storageUsageBytes={storageUsageBytes}
+        audioAlreadyDeduplicated={audioAlreadyDeduplicated}
+        onOpenProjectLibrary={() => void refreshProjectStorageInfo()}
       />
 
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain lg:flex-row lg:overflow-hidden">
@@ -1622,6 +2433,25 @@ export default function App() {
           onPlaybackRateChange={setPlaybackRate}
           onSnapshot={handleSnapshot}
           onDropAudio={handleImportAudio}
+          trimEnabled={Boolean(state.trimEnabled)}
+          trimStart={state.trimStart ?? 0}
+          trimEnd={state.trimEnd ?? 0}
+          trimFadeInSec={state.trimFadeInSec ?? 0}
+          trimFadeOutSec={state.trimFadeOutSec ?? 0}
+          onUpdateTrim={(patch) => updateState(patch)}
+          onPlayTrimPreview={() => void handlePlayTrimPreview()}
+          onResetTrim={handleResetTrim}
+          highlights={highlights}
+          highlightWindowSec={highlightWindowSec}
+          isAnalyzingHighlights={isAnalyzingHighlights}
+          highlightError={highlightError}
+          onSelectHighlightWindow={setHighlightWindowSec}
+          onRunAutoHighlight={(sec) => void handleRunAutoHighlight(sec)}
+          onApplyHighlight={handleApplyHighlight}
+          onPreviewHighlight={(cand) => void handlePreviewHighlight(cand)}
+          missingAudioNotice={missingAudioNotice}
+          onRelinkAudio={handleRelinkProjectAudio}
+          onDismissMissingAudio={() => setMissingAudioNotice(null)}
         />
 
         <ControlSidebar
@@ -1666,6 +2496,11 @@ export default function App() {
           }}
           onToggleMute={() => setIsMuted((m) => !m)}
           onToggleMetronome={() => void handleToggleMetronome()}
+          brandingPresets={brandingPresets}
+          onSaveBrandingPreset={handleSaveBrandingPreset}
+          onApplyBrandingPreset={handleApplyBrandingPreset}
+          onOverwriteBrandingPreset={handleOverwriteBrandingPreset}
+          onDeleteBrandingPreset={handleDeleteBrandingPreset}
         />
       </div>
 
@@ -1681,7 +2516,7 @@ export default function App() {
         isRecording={isRecording}
         fastExportProgress={fastExportProgress}
         recordingElapsed={recordingElapsed}
-        targetDuration={duration}
+        targetDuration={audioFile ? activeTrimRange.duration : duration}
         recordedDuration={recordedDuration}
         songTitle={state.songTitle}
         artistName={state.artistName}
@@ -1691,47 +2526,75 @@ export default function App() {
         exportError={exportError}
         onStartRecording={() => void handleStartRecording()}
         onStopRecording={handleStopRecording}
+        onCancelRecording={handleCancelRecording}
+        hasAudio={Boolean(audioFile)}
+        batchEnabled={batchEnabled}
+        batchRatios={batchRatios}
+        batchItems={batchItems}
+        onToggleBatchEnabled={setBatchEnabled}
+        onToggleBatchRatio={handleToggleBatchRatio}
+        onStartBatchExport={() => void handleStartBatchExport()}
       />
 
       {/* Floating Minimized Background Export Progress Pill */}
-      {isRecording && exportMinimized && (
-        <button
-          type="button"
-          data-testid="minimized-export-pill"
-          onClick={() => {
-            setExportMinimized(false);
-            setExportOpen(true);
-          }}
-          className="fixed bottom-4 right-4 z-40 flex items-center gap-3 rounded-xl border border-amber-500/50 bg-[#121217]/95 px-3.5 py-2.5 text-left shadow-2xl backdrop-blur hover:border-amber-400"
-        >
-          <div className="min-w-0">
-            <div className="flex items-center gap-2 text-xs font-semibold text-amber-200">
-              <span>
-                {fastExportProgress
-                  ? `Merender ${Math.round(fastExportProgress.percent)}% (${fastExportProgress.speedMultiplier.toFixed(1)}×)`
-                  : `Merekam ${formatTime(recordingElapsed)}`}
+      {isRecording && exportMinimized && (() => {
+        const isBatchRunning = batchItems.length > 0;
+        const doneCount = batchItems.filter((it) => it.status === "done").length;
+        const activeIdx = batchItems.findIndex((it) => it.status === "rendering");
+        const batchPct = computeOverallBatchPercent(batchItems);
+        const displayPct = isBatchRunning
+          ? batchPct
+          : fastExportProgress
+            ? fastExportProgress.percent
+            : duration > 0
+              ? Math.min(100, (recordingElapsed / duration) * 100)
+              : 10;
+        return (
+          <div
+            data-testid="minimized-export-pill"
+            className="fixed bottom-4 right-4 z-40 flex items-center gap-2.5 rounded-xl border border-amber-500/50 bg-[#121217]/95 px-3 py-2 shadow-2xl backdrop-blur"
+          >
+            <button
+              type="button"
+              onClick={() => {
+                setExportMinimized(false);
+                setExportOpen(true);
+              }}
+              className="flex min-w-0 items-center gap-2.5 text-left"
+            >
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 text-xs font-semibold text-amber-200">
+                  <span>
+                    {isBatchRunning
+                      ? `Batch ${Math.min(batchItems.length, doneCount + (activeIdx >= 0 ? 1 : 0))}/${batchItems.length} · ${batchPct}%`
+                      : fastExportProgress
+                        ? `Merender ${Math.round(fastExportProgress.percent)}% (${fastExportProgress.speedMultiplier.toFixed(1)}×)`
+                        : `Merekam ${formatTime(recordingElapsed)}`}
+                  </span>
+                </div>
+                <div className="mt-1 h-1 w-32 overflow-hidden rounded-full bg-zinc-800 sm:w-36">
+                  <div
+                    className="h-full bg-amber-500 transition-[width] duration-150"
+                    style={{ width: `${displayPct}%` }}
+                  />
+                </div>
+              </div>
+              <span className="rounded bg-zinc-800 px-2 py-1 text-[10px] font-medium text-zinc-200 hover:bg-zinc-700">
+                Buka
               </span>
-            </div>
-            <div className="mt-1 h-1 w-36 overflow-hidden rounded-full bg-zinc-800">
-              <div
-                className="h-full bg-amber-500 transition-[width] duration-150"
-                style={{
-                  width: `${
-                    fastExportProgress
-                      ? fastExportProgress.percent
-                      : duration > 0
-                        ? Math.min(100, (recordingElapsed / duration) * 100)
-                        : 10
-                  }%`,
-                }}
-              />
-            </div>
+            </button>
+            <button
+              type="button"
+              aria-label="Batalkan proses render/rekam"
+              title="Batalkan tanpa menyimpan"
+              onClick={handleCancelRecording}
+              className="rounded border border-red-500/40 bg-red-500/15 px-2 py-1 text-[10px] font-medium text-red-200 transition-colors hover:bg-red-500/25"
+            >
+              Batal
+            </button>
           </div>
-          <span className="rounded bg-zinc-800 px-2 py-1 text-[10px] font-medium text-zinc-200">
-            Buka
-          </span>
-        </button>
-      )}
+        );
+      })()}
 
       <GuideModal isOpen={guideOpen} onClose={() => setGuideOpen(false)} />
 

@@ -1,5 +1,5 @@
 import { Activity, AudioWaveform, Disc3 } from "lucide-react";
-import { FFT_SIZES } from "../../constants/presets";
+import { BG_BEAT_MOTIONS, FFT_SIZES, LOGO_BEAT_MOTIONS } from "../../constants/presets";
 import type { AudioMeterLevels, FftSizeOption, StudioState } from "../../types/studio";
 import { CollapsibleSection } from "../CollapsibleSection";
 import { SliderField } from "./VisualTab";
@@ -92,22 +92,21 @@ export function AudioEffectsTab({ state, meterLevels, onUpdate }: AudioEffectsTa
           onChange={(v) => onUpdate({ beatSensitivity: v })}
         />
 
-        {/* Background Beat Motion */}
+        {/* Background Beat Motion (15) */}
         <div className="space-y-1.5">
-          <span className="block text-[11px] font-medium text-zinc-300">
-            Gerakan Background
-          </span>
-          <div className="grid grid-cols-3 gap-1.5">
-            {(
-              [
-                { id: "none", label: "Diam" },
-                { id: "pulse", label: "Zoom Pulse" },
-                { id: "shake", label: "Getar Kick" },
-                { id: "drift", label: "Ayun Beat" },
-                { id: "flash", label: "Kilat Bass" },
-                { id: "dynamic", label: "Dinamis" },
-              ] as const
-            ).map((opt) => {
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-medium text-zinc-300">
+              Gerakan Background
+            </span>
+            <span className="rounded bg-zinc-800 px-1.5 py-0.5 font-mono-num text-[10px] text-amber-300">
+              {BG_BEAT_MOTIONS.length}
+            </span>
+          </div>
+          <div
+            data-testid="bg-beat-motions-grid"
+            className="grid max-h-52 grid-cols-3 gap-1.5 overflow-y-auto pr-1"
+          >
+            {BG_BEAT_MOTIONS.map((opt) => {
               const active = state.bgBeatMotion === opt.id;
               return (
                 <button
@@ -120,7 +119,7 @@ export function AudioEffectsTab({ state, meterLevels, onUpdate }: AudioEffectsTa
                       bassPulseBackground: opt.id !== "none",
                     })
                   }
-                  className={`h-8 rounded-md border px-1.5 text-[11px] font-medium transition-colors ${
+                  className={`min-h-8 rounded-md border px-1.5 py-1 text-[10px] font-medium leading-tight transition-colors ${
                     active
                       ? "border-amber-500/70 bg-amber-500/10 text-amber-200"
                       : "border-zinc-800 bg-zinc-950/60 text-zinc-300 hover:border-zinc-700"
@@ -133,23 +132,21 @@ export function AudioEffectsTab({ state, meterLevels, onUpdate }: AudioEffectsTa
           </div>
         </div>
 
-        {/* Logo Beat Motion */}
+        {/* Logo Beat Motion (15) */}
         <div className="space-y-1.5">
-          <span className="block text-[11px] font-medium text-zinc-300">
-            Gerakan Logo / Emblem
-          </span>
-          <div className="grid grid-cols-3 gap-1.5">
-            {(
-              [
-                { id: "none", label: "Diam" },
-                { id: "pulse", label: "Pulse" },
-                { id: "bounce", label: "Lompat" },
-                { id: "shake", label: "Getar" },
-                { id: "swing", label: "Ayun" },
-                { id: "spin_kick", label: "Putar Kick" },
-                { id: "dynamic", label: "Dinamis" },
-              ] as const
-            ).map((opt) => {
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-medium text-zinc-300">
+              Gerakan Logo / Emblem
+            </span>
+            <span className="rounded bg-zinc-800 px-1.5 py-0.5 font-mono-num text-[10px] text-amber-300">
+              {LOGO_BEAT_MOTIONS.length}
+            </span>
+          </div>
+          <div
+            data-testid="logo-beat-motions-grid"
+            className="grid max-h-52 grid-cols-3 gap-1.5 overflow-y-auto pr-1"
+          >
+            {LOGO_BEAT_MOTIONS.map((opt) => {
               const active = state.logoBeatMotion === opt.id;
               return (
                 <button
@@ -162,7 +159,7 @@ export function AudioEffectsTab({ state, meterLevels, onUpdate }: AudioEffectsTa
                       bassPulseLogo: opt.id !== "none",
                     })
                   }
-                  className={`h-8 rounded-md border px-1.5 text-[11px] font-medium transition-colors ${
+                  className={`min-h-8 rounded-md border px-1.5 py-1 text-[10px] font-medium leading-tight transition-colors ${
                     active
                       ? "border-amber-500/70 bg-amber-500/10 text-amber-200"
                       : "border-zinc-800 bg-zinc-950/60 text-zinc-300 hover:border-zinc-700"

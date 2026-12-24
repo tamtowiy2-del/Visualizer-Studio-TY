@@ -1,3 +1,5 @@
+import type { ReverbRoomType } from "../audio/audioMath";
+
 export type AspectRatio = "16:9" | "9:16" | "1:1";
 
 export type VisualizerMode =
@@ -11,6 +13,8 @@ export type VisualizerMode =
   | "led_matrix"
   | "pulse_sphere"
   | "prism_tunnel"
+  | "kaleidoscope"
+  | "frequency_dna"
   | "particles"
   | "vinyl"
   | "jedag_jedug";
@@ -96,6 +100,9 @@ export type LyricAnimation =
   | "slide"
   | "slide_down"
   | "slide_left"
+  | "slide_right"
+  | "scroll_up"
+  | "credit_roll"
   | "glow"
   | "karaoke"
   | "typewriter"
@@ -103,10 +110,12 @@ export type LyricAnimation =
   | "scale_pop"
   | "zoom_out"
   | "wave_bounce"
+  | "elastic_drop"
   | "flip_in"
   | "neon_flicker"
   | "glitch"
-  | "split_reveal";
+  | "split_reveal"
+  | "spotlight_sweep";
 
 export type LyricWordMode = "highlight" | "reveal" | "bounce";
 
@@ -131,7 +140,11 @@ export type QuickPresetId =
   | "chillhop_sunset"
   | "epic_orchestral_gold"
   | "midnight_jazz_club"
-  | "phonk_drift_red";
+  | "phonk_drift_red"
+  | "aurora_ballad_scroll"
+  | "sacred_mandala_zen"
+  | "bioluminescent_dna"
+  | "vintage_cinema_noir";
 
 export type ExportResolution = "720p" | "1080p" | "2k" | "4k";
 export type ExportFps = 30 | 60;
@@ -155,8 +168,39 @@ export type ThemeAccentId =
   | "teal"
   | "emerald";
 
-export type BgBeatMotion = "none" | "pulse" | "shake" | "drift" | "flash" | "dynamic";
-export type LogoBeatMotion = "none" | "pulse" | "bounce" | "shake" | "swing" | "spin_kick" | "dynamic";
+export type BgBeatMotion =
+  | "none"
+  | "pulse"
+  | "shake"
+  | "drift"
+  | "flash"
+  | "zoom_in_kick"
+  | "zoom_out_kick"
+  | "sway_lr"
+  | "tilt_beat"
+  | "earthquake"
+  | "strobe_soft"
+  | "float_wave"
+  | "punch_up"
+  | "cinema_breathe"
+  | "dynamic";
+
+export type LogoBeatMotion =
+  | "none"
+  | "pulse"
+  | "bounce"
+  | "shake"
+  | "swing"
+  | "spin_kick"
+  | "heartbeat"
+  | "zoom_snap"
+  | "wobble"
+  | "float_beat"
+  | "pendulum"
+  | "tilt_pop"
+  | "orbit_kick"
+  | "slam_down"
+  | "dynamic";
 
 export interface LyricWord {
   time: number; // seconds
@@ -282,7 +326,7 @@ export interface StudioState {
   compAttackSec: number; // 0.001..0.25
   compReleaseSec: number; // 0.05..1.0
   reverbEnabled: boolean;
-  reverbRoom: "studio" | "plate" | "hall" | "cathedral";
+  reverbRoom: ReverbRoomType;
   reverbMix: number; // 0..0.85
   delayEnabled: boolean;
   delayTimeMs: number; // 40..1000 ms
@@ -299,6 +343,13 @@ export interface StudioState {
   metroCountInBars: 0 | 1 | 2;
   metroIncludeInExport: boolean;
   metroAccents: number[]; // 2=accent, 1=normal, 0=mute per beat
+
+  // Non-destructive Audio Trimming (optional for backward compatibility)
+  trimEnabled?: boolean;
+  trimStart?: number; // seconds
+  trimEnd?: number; // seconds (0 = full audio duration)
+  trimFadeInSec?: number; // 0..5 seconds (applied on fast export)
+  trimFadeOutSec?: number; // 0..5 seconds (applied on fast export)
 }
 
 export interface ExportSettings {

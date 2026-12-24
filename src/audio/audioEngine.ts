@@ -83,6 +83,7 @@ export class StudioAudioEngine {
   // Master & Parallel Read-Only Analysis Taps
   private masterGain: GainNode | null = null;
   private analyser: AnalyserNode | null = null;
+  private beatAnalyser: AnalyserNode | null = null;
   private meterSplitter: ChannelSplitterNode | null = null;
   private meterAnalyserL: AnalyserNode | null = null;
   private meterAnalyserR: AnalyserNode | null = null;
@@ -102,6 +103,7 @@ export class StudioAudioEngine {
   private metroPendingTimeouts = new Set<number>();
 
   private freqBuffer: Uint8Array<ArrayBuffer> = new Uint8Array(new ArrayBuffer(256));
+  private beatFreqBuffer: Uint8Array<ArrayBuffer> = new Uint8Array(new ArrayBuffer(256));
   private timeBuffer: Uint8Array<ArrayBuffer> = new Uint8Array(new ArrayBuffer(256));
   private meterBufL: Uint8Array<ArrayBuffer> = new Uint8Array(new ArrayBuffer(64));
   private meterBufR: Uint8Array<ArrayBuffer> = new Uint8Array(new ArrayBuffer(64));
@@ -255,6 +257,11 @@ export class StudioAudioEngine {
       this.analyser.fftSize = this.fftSize;
       this.analyser.smoothingTimeConstant = this.smoothing;
 
+      // Dedicated pre-volume, low-smoothing transient tap for drum-bass beat detection
+      this.beatAnalyser = ctx.createAnalyser();
+      this.beatAnalyser.fftSize = 512;
+      this.beatAnalyser.smoothingTimeConstant = 0.2;
+
       this.meterSplitter = ctx.createChannelSplitter(2);
       this.meterAnalyserL = ctx.createAnalyser();
       this.meterAnalyserR = ctx.createAnalyser();
@@ -306,30 +313,53 @@ export class StudioAudioEngine {
     const def = REVERB_ROOMS.find((r) => r.id === room) ?? REVERB_ROOMS[0];
     const duration = def.decay;
     const rate = ctx.sampleRate;
-    const length = Math.max(128, Math.floor(rate * duration));
-    const fadeInSamples = Math.min(length, Math.floor(rate * 0.008));
+    const preDelaySamples = Math.min(Math.floor(rate * 0.08), Math.floor((def.preDelayMs / 1000) * rate));
+    const tailLength = Math.max(128, Math.floor(rate * duration));
+    const length = preDelaySamples + tailLength;
+    const fadeInSamples = Math.min(tailLength, Math.floor(rate * 0.008));
     const impulse = ctx.createBuffer(2, length, rate);
+    const damp = Math.max(0.15, Math.min(0.92, def.damping));
+    const spread = Math.max(0.4, Math.min(1.0, def.stereoSpread));
+    const isSpring = room === "spring";
+    const isShimmer = room === "ethereal";
+
     for (let ch = 0; ch < 2; ch += 1) {
       const channel = impulse.getChannelData(ch);
       let prev = 0;
-      for (let i = 0; i < length; i += 1) {
+      const chGain = ch === 0 ? 1.0 : 0.92 + (1 - spread) * 0.08;
+      const springFreq = ch === 0 ? 44 : 49;
+      for (let i = 0; i < tailLength; i += 1) {
         const white = Math.random() * 2 - 1;
-        // Gentle one-pole lowpass damping removes harsh static hiss from synthetic reverb tail
-        prev = prev * 0.58 + white * 0.42;
+        prev = prev * damp + white * (1 - damp);
         const fadeIn = i < fadeInSamples ? i / fadeInSamples : 1;
-        const decayEnv = Math.pow(1 - i / length, room === "cathedral" ? 2.1 : 2.9);
-        channel[i] = prev * decayEnv * fadeIn * 0.35;
+        const decayEnv = Math.pow(1 - i / tailLength, def.curve);
+        let sample = prev;
+        if (isSpring) {
+          // Subtle metallic boing modulation characteristic of vintage spring tanks
+          sample *= 0.78 + 0.22 * Math.sin((i / rate) * springFreq * Math.PI * 2);
+        } else if (isShimmer) {
+          // Airy harmonic sparkle blended lightly into the long tail
+          sample += Math.sin((i / rate) * (ch === 0 ? 880 : 1320) * Math.PI * 2) * 0.03 * (1 - i / tailLength);
+        }
+        channel[preDelaySamples + i] = sample * decayEnv * fadeIn * 0.35 * chGain;
       }
     }
     return impulse;
   }
 
   private syncBuffers(): void {
-    if (!this.analyser) return;
-    const binCount = this.analyser.frequencyBinCount;
-    if (this.freqBuffer.length !== binCount) {
-      this.freqBuffer = new Uint8Array(new ArrayBuffer(binCount));
-      this.timeBuffer = new Uint8Array(new ArrayBuffer(binCount));
+    if (this.analyser) {
+      const binCount = this.analyser.frequencyBinCount;
+      if (this.freqBuffer.length !== binCount) {
+        this.freqBuffer = new Uint8Array(new ArrayBuffer(binCount));
+        this.timeBuffer = new Uint8Array(new ArrayBuffer(binCount));
+      }
+    }
+    if (this.beatAnalyser) {
+      const beatBins = this.beatAnalyser.frequencyBinCount;
+      if (this.beatFreqBuffer.length !== beatBins) {
+        this.beatFreqBuffer = new Uint8Array(new ArrayBuffer(beatBins));
+      }
     }
   }
 
@@ -363,6 +393,11 @@ export class StudioAudioEngine {
     if (!this.ctx || !this.preGain || !this.masterGain || !this.dryGain) return;
 
     this.disconnectFxChain();
+
+    // Always keep the read-only pre-volume beat tap fed directly from preGain
+    if (this.beatAnalyser) {
+      this.preGain.connect(this.beatAnalyser);
+    }
 
     // Fast bit-transparent path when no FX are enabled
     if (flags.isPureBypass) {
@@ -879,17 +914,21 @@ export class StudioAudioEngine {
     };
   }
 
-  public getAnalysisData(): { freq: Uint8Array; time: Uint8Array } {
+  public getAnalysisData(): { freq: Uint8Array; time: Uint8Array; beatFreq: Uint8Array } {
     if (this.analyser) {
       this.analyser.getByteFrequencyData(this.freqBuffer);
       this.analyser.getByteTimeDomainData(this.timeBuffer);
     }
-    return { freq: this.freqBuffer, time: this.timeBuffer };
+    if (this.beatAnalyser) {
+      this.beatAnalyser.getByteFrequencyData(this.beatFreqBuffer);
+    }
+    return { freq: this.freqBuffer, time: this.timeBuffer, beatFreq: this.beatFreqBuffer };
   }
 
   public dispose(): void {
     this.stopMetronome();
     this.disconnectFxChain();
+    this.safeDisconnect(this.beatAnalyser);
     if (this.audioEl) {
       this.audioEl.pause();
       this.audioEl.src = "";

@@ -62,7 +62,7 @@ export function ThemePopover({
         <div
           role="dialog"
           aria-label="Pengaturan tema dan warna"
-          className="absolute right-0 top-10 z-50 w-72 rounded-xl border border-zinc-800 bg-[#111116] p-3.5 shadow-2xl shadow-black/50"
+          className="fixed inset-x-3 top-auto z-50 mt-2 rounded-xl border border-zinc-800 bg-[#111116] p-3.5 shadow-2xl shadow-black/50 sm:absolute sm:inset-x-auto sm:right-0 sm:top-10 sm:mt-0 sm:w-72"
         >
           {/* Mode Gelap / Terang */}
           <div className="space-y-1.5">

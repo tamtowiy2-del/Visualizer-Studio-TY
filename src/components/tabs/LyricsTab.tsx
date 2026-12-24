@@ -756,6 +756,14 @@ export function LyricsTab({
           </div>
         </div>
 
+        {(state.lyricAnimation === "scroll_up" || state.lyricAnimation === "credit_roll") && (
+          <p className="rounded-md border border-amber-500/25 bg-amber-500/[0.06] px-2.5 py-2 text-[11px] leading-relaxed text-amber-200">
+            {state.lyricAnimation === "scroll_up"
+              ? "Mode Scroll Naik menampilkan beberapa baris sekaligus yang bergulir halus dari bawah ke atas mengikuti timestamp lagu."
+              : "Mode Kredit Film menggulir lirik secara kontinu dari bawah ke atas seperti kredit penutup bioskop."}
+          </p>
+        )}
+
         {state.lyricAnimation === "karaoke" && (
           <div className="flex items-center justify-between gap-2 rounded-md border border-amber-500/30 bg-amber-500/[0.06] px-2.5 py-2">
             <div>

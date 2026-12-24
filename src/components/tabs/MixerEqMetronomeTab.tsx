@@ -383,7 +383,12 @@ export function MixerEqMetronomeTab({
           {/* Reverb / Ambience */}
           <CollapsibleSection
             title="Stereo Reverb / Ruang"
-            subtitle="Studio, plate, hall & cathedral"
+            subtitle="15 karakter ruang stereo akustik"
+            badge={
+              <span className="rounded bg-zinc-800 px-1.5 py-0.5 font-mono-num text-[10px] text-amber-300">
+                {REVERB_ROOMS.length}
+              </span>
+            }
             defaultOpen={state.reverbEnabled}
             rightSlot={
               <input
@@ -398,20 +403,27 @@ export function MixerEqMetronomeTab({
 
             {state.reverbEnabled && (
               <div className="space-y-2.5 pt-1">
-                <div className="grid grid-cols-2 gap-1.5">
+                <div
+                  data-testid="reverb-rooms-grid"
+                  className="grid max-h-56 grid-cols-2 gap-1.5 overflow-y-auto pr-1 sm:grid-cols-3"
+                >
                   {REVERB_ROOMS.map((room) => (
                     <button
                       key={room.id}
                       type="button"
+                      title={`${room.label} (${room.decay.toFixed(2)}s)`}
                       aria-pressed={state.reverbRoom === room.id}
                       onClick={() => onUpdate({ reverbRoom: room.id as ReverbRoomType })}
-                      className={`rounded border px-2 py-1.5 text-[11px] font-medium transition-colors ${
+                      className={`rounded border px-2 py-1.5 text-left text-[11px] font-medium transition-colors ${
                         state.reverbRoom === room.id
                           ? "border-amber-500/70 bg-amber-500/12 text-amber-200"
                           : "border-zinc-800 bg-zinc-900/50 text-zinc-300 hover:border-zinc-700"
                       }`}
                     >
-                      {room.label}
+                      <span className="block truncate">{room.label}</span>
+                      <span className="block font-mono-num text-[9px] text-zinc-500">
+                        {room.decay.toFixed(2)}s
+                      </span>
                     </button>
                   ))}
                 </div>

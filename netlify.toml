@@ -52,6 +52,24 @@
   [headers.values]
     Cache-Control = "public, max-age=31536000, immutable"
 
+[[headers]]
+  for = "/assets/aistudio/*.mp3"
+  [headers.values]
+    Content-Type = "audio/mpeg"
+    Accept-Ranges = "bytes"
+    Cache-Control = "public, max-age=31536000, immutable"
+
+[[headers]]
+  for = "/workbox-*.js"
+  [headers.values]
+    Content-Type = "application/javascript; charset=utf-8"
+    Cache-Control = "public, max-age=31536000, immutable"
+
+[[headers]]
+  for = "/src/assets/images/*"
+  [headers.values]
+    Cache-Control = "public, max-age=2592000"
+
 # Security headers compatible with Web Audio, Canvas, and WebCodecs across devices
 [[headers]]
   for = "/*"

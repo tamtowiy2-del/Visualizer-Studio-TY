@@ -18,6 +18,7 @@ export function OpeningAnimation({
   customSoundFile = null,
 }: OpeningAnimationProps) {
   const [exiting, setExiting] = useState(false);
+  const [needsAudioUnlock, setNeedsAudioUnlock] = useState(false);
 
   const logoWrapRef = useRef<HTMLDivElement>(null);
   const titleWrapRef = useRef<HTMLDivElement>(null);
@@ -37,14 +38,23 @@ export function OpeningAnimation({
     let smoothMid = 0;
     let polarity = 1;
     let lastKickTs = -999;
+    let lastUnlockHint = false;
 
     const unlock = () => controller.tryResume();
     window.addEventListener("pointerdown", unlock, { passive: true });
+    window.addEventListener("touchstart", unlock, { passive: true });
+    window.addEventListener("click", unlock, { passive: true });
     window.addEventListener("keydown", unlock, { passive: true });
 
     const tick = (now: number) => {
       const elapsed = now - startTs;
       const frame = controller.getBeatFrame(elapsed);
+
+      const showHint = !frame.isAudioPlaying && elapsed > 650 && elapsed < OPENING_EXIT_START_MS;
+      if (showHint !== lastUnlockHint) {
+        lastUnlockHint = showHint;
+        setNeedsAudioUnlock(showHint);
+      }
 
       // Snappy attack, smooth musical release
       smoothBass += (frame.bass - smoothBass) * (frame.bass > smoothBass ? 0.58 : 0.16);
@@ -118,6 +128,8 @@ export function OpeningAnimation({
       window.clearTimeout(tExit);
       window.clearTimeout(tDone);
       window.removeEventListener("pointerdown", unlock);
+      window.removeEventListener("touchstart", unlock);
+      window.removeEventListener("click", unlock);
       window.removeEventListener("keydown", unlock);
       controller.stop();
     };
@@ -208,6 +220,15 @@ export function OpeningAnimation({
           style={{ width: "0%" }}
         />
       </div>
+
+      {/* Subtle hint only when browser autoplay policy pauses sound before first gesture */}
+      <p
+        className={`mt-3 text-[11px] tracking-wide text-amber-300/85 transition-opacity duration-300 ${
+          needsAudioUnlock ? "opacity-100" : "opacity-0"
+        }`}
+      >
+        Ketuk layar untuk mengaktifkan suara opening
+      </p>
     </div>
   );
 }

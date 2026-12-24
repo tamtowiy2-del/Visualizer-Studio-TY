@@ -19,6 +19,12 @@ import type {
   ExportSpeedMode,
 } from "../types/studio";
 import type { FastExportProgress } from "../utils/fastVideoExport";
+import {
+  computeOverallBatchPercent,
+  getRatioExportLabel,
+  orderRatiosCanonical,
+  type BatchExportItem,
+} from "../utils/batchExport";
 import { formatTime } from "../utils/lrc";
 import {
   estimateExportSizeMb,
@@ -49,6 +55,14 @@ interface ExportModalProps {
   exportError: string | null;
   onStartRecording: () => void;
   onStopRecording: () => void;
+  onCancelRecording: () => void;
+  hasAudio?: boolean;
+  batchEnabled?: boolean;
+  batchRatios?: AspectRatio[];
+  batchItems?: BatchExportItem[];
+  onToggleBatchEnabled?: (enabled: boolean) => void;
+  onToggleBatchRatio?: (ratio: AspectRatio) => void;
+  onStartBatchExport?: () => void;
 }
 
 const RESOLUTIONS: Array<{ id: ExportResolution; label: string }> = [
@@ -115,6 +129,14 @@ export function ExportModal({
   exportError,
   onStartRecording,
   onStopRecording,
+  onCancelRecording,
+  hasAudio = false,
+  batchEnabled = false,
+  batchRatios = [],
+  batchItems = [],
+  onToggleBatchEnabled,
+  onToggleBatchRatio,
+  onStartBatchExport,
 }: ExportModalProps) {
   const [copiedCaption, setCopiedCaption] = useState(false);
 
@@ -125,12 +147,22 @@ export function ExportModal({
   const audioKbps = Math.round(getExportAudioBitrate(settings.resolution) / 1000);
   const estMb = estimateExportSizeMb(settings.resolution, targetDuration);
   const activeSpeedMode: ExportSpeedMode = settings.speedMode ?? "fast";
+  const orderedBatchRatios = orderRatiosCanonical(batchRatios);
+  const canUseBatch = activeSpeedMode === "fast" && supportsFastExport && hasAudio;
+  const effectiveBatchActive = Boolean(batchEnabled && canUseBatch);
+  const overallBatchPct = computeOverallBatchPercent(batchItems);
+  const completedBatchItems = batchItems.filter((item) => item.status === "done" && item.downloadUrl);
+  const activeBatchIndex = batchItems.findIndex((item) => item.status === "rendering");
+  const doneBatchCount = batchItems.filter((item) => item.status === "done").length;
 
-  const progressPct = fastExportProgress
-    ? fastExportProgress.percent
-    : targetDuration > 0
-      ? Math.min(100, (recordingElapsed / targetDuration) * 100)
-      : 0;
+  const progressPct =
+    batchItems.length > 0 && isRecording
+      ? overallBatchPct
+      : fastExportProgress
+        ? fastExportProgress.percent
+        : targetDuration > 0
+          ? Math.min(100, (recordingElapsed / targetDuration) * 100)
+          : 0;
 
   const canWebShareFile = (() => {
     if (!downloadBlob || typeof navigator === "undefined" || !navigator.canShare) return false;
@@ -336,6 +368,79 @@ export function ExportModal({
             </div>
           </div>
 
+          {/* Batch Export (Multi-Ratio Sequential Queue) */}
+          {onToggleBatchEnabled && onToggleBatchRatio && (
+            <div className="rounded-lg border border-zinc-800 bg-zinc-900/50 p-3">
+              <div className="flex items-start justify-between gap-3">
+                <label className="flex cursor-pointer items-start gap-2.5">
+                  <input
+                    type="checkbox"
+                    data-testid="batch-toggle"
+                    checked={Boolean(batchEnabled)}
+                    disabled={isRecording || !canUseBatch}
+                    onChange={(e) => onToggleBatchEnabled(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 accent-amber-500 disabled:opacity-40"
+                  />
+                  <div>
+                    <div className="text-xs font-semibold text-zinc-200">
+                      Export Massal (Batch Multi-Rasio)
+                    </div>
+                    <p className="mt-0.5 text-[10px] leading-relaxed text-zinc-400">
+                      {!hasAudio
+                        ? "Upload audio terlebih dahulu untuk menggunakan export massal."
+                        : activeSpeedMode !== "fast"
+                          ? "Pilih mode Cepat (Latar Belakang) untuk mengaktifkan batch export."
+                          : !supportsFastExport
+                            ? "Browser ini belum mendukung WebCodecs untuk batch render cepat."
+                            : "Render berurutan satu per satu agar hemat RAM/CPU & otomatis mengunduh tiap rasio."}
+                    </p>
+                  </div>
+                </label>
+                {effectiveBatchActive && (
+                  <span className="shrink-0 font-mono-num text-[10px] font-semibold text-amber-300">
+                    {orderedBatchRatios.length} Video
+                  </span>
+                )}
+              </div>
+
+              {batchEnabled && canUseBatch && (
+                <div className="mt-2.5 grid grid-cols-1 gap-1.5 sm:grid-cols-3">
+                  {(["16:9", "9:16", "1:1"] as AspectRatio[]).map((ratio) => {
+                    const checked = orderedBatchRatios.includes(ratio);
+                    const rd = getExportDimensions(ratio, settings.resolution);
+                    const ratioTestId = `batch-ratio-${ratio.replace(":", "x")}`;
+                    return (
+                      <button
+                        key={ratio}
+                        type="button"
+                        data-testid={ratioTestId}
+                        aria-pressed={checked}
+                        disabled={isRecording}
+                        onClick={() => onToggleBatchRatio(ratio)}
+                        className={`flex flex-col items-start rounded-md border px-2.5 py-2 text-left transition-colors disabled:opacity-50 ${
+                          checked
+                            ? "border-amber-500/70 bg-amber-500/10 text-amber-200"
+                            : "border-zinc-800 bg-zinc-950/60 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200"
+                        }`}
+                      >
+                        <div className="flex w-full items-center justify-between gap-1 text-[11px] font-semibold">
+                          <span>{ratio}</span>
+                          {checked && <Check className="h-3 w-3 text-amber-400" />}
+                        </div>
+                        <span className="mt-0.5 truncate text-[10px] opacity-85">
+                          {getRatioExportLabel(ratio).replace(` (${ratio})`, "")}
+                        </span>
+                        <span className="font-mono-num text-[10px] text-zinc-400">
+                          {rd.width}×{rd.height}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
           {/* Native format status info */}
           <p className="rounded-md border border-zinc-800 bg-zinc-900/50 px-3 py-2 text-[11px] text-zinc-400">
             {supportsNativeMp4 || activeSpeedMode === "fast"
@@ -349,7 +454,78 @@ export function ExportModal({
             </div>
           )}
 
-          {isRecording && (
+          {isRecording && batchItems.length > 0 && (
+            <div
+              data-testid="batch-progress-panel"
+              className="space-y-2.5 rounded-lg border border-amber-500/35 bg-amber-500/5 p-3"
+            >
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-semibold text-amber-200">
+                  Batch Export {Math.min(batchItems.length, doneBatchCount + (activeBatchIndex >= 0 ? 1 : 0))}/{batchItems.length}
+                </span>
+                <span className="font-mono-num text-zinc-200">{overallBatchPct}%</span>
+              </div>
+              <div className="h-1.5 w-full overflow-hidden rounded-full bg-zinc-800">
+                <div
+                  className="h-full bg-amber-500 transition-[width] duration-150"
+                  style={{ width: `${overallBatchPct}%` }}
+                />
+              </div>
+              <div className="space-y-1.5">
+                {batchItems.map((item) => {
+                  const statusLabel =
+                    item.status === "done"
+                      ? "Selesai"
+                      : item.status === "rendering"
+                        ? `Merender ${Math.round(item.percent)}%`
+                        : item.status === "cancelled"
+                          ? "Dibatalkan"
+                          : item.status === "error"
+                            ? "Gagal"
+                            : "Menunggu";
+                  return (
+                    <div
+                      key={item.id}
+                      className="flex items-center justify-between gap-2 rounded-md border border-zinc-800/90 bg-zinc-950/60 px-2.5 py-1.5 text-[11px]"
+                    >
+                      <div className="min-w-0">
+                        <span className="font-medium text-zinc-200">{item.label}</span>
+                        <span className="ml-1.5 font-mono-num text-[10px] text-zinc-500">
+                          {item.width}×{item.height}
+                        </span>
+                      </div>
+                      <span
+                        className={`shrink-0 font-mono-num text-[10px] font-semibold ${
+                          item.status === "done"
+                            ? "text-emerald-300"
+                            : item.status === "rendering"
+                              ? "text-amber-300"
+                              : item.status === "error" || item.status === "cancelled"
+                                ? "text-red-300"
+                                : "text-zinc-400"
+                        }`}
+                      >
+                        {statusLabel}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+              {fastExportProgress && (
+                <div className="flex items-center justify-between text-[10px] text-zinc-400">
+                  <span className="font-mono-num">
+                    Frame {fastExportProgress.renderedFrames} / {fastExportProgress.totalFrames} ·{" "}
+                    {fastExportProgress.speedMultiplier.toFixed(1)}×
+                  </span>
+                  <span className="font-mono-num">
+                    Sisa video ±{formatTime(Math.max(0, Math.ceil(fastExportProgress.etaSec)))}
+                  </span>
+                </div>
+              )}
+            </div>
+          )}
+
+          {isRecording && batchItems.length === 0 && (
             <div className="space-y-2 rounded-lg border border-amber-500/30 bg-amber-500/5 p-3">
               <div className="flex items-center justify-between text-xs">
                 <span className="font-medium text-amber-200">
@@ -384,34 +560,79 @@ export function ExportModal({
                 </div>
               ) : (
                 <p className="text-[11px] text-zinc-400">
-                  Biarkan tab ini tetap aktif hingga selesai atau klik Stop & Simpan lebih awal.
+                  Klik <strong className="text-zinc-200">Batalkan</strong> untuk berhenti tanpa menyimpan, atau <strong className="text-zinc-200">Stop &amp; Simpan</strong> lebih awal.
                 </p>
               )}
             </div>
           )}
 
-          {downloadUrl && !isRecording && (
-            <div className="space-y-3">
-              {/* Auto-download confirmation + fixed duration */}
-              <div className="flex items-center justify-between gap-3 rounded-lg border border-emerald-500/35 bg-emerald-500/10 p-3">
-                <div className="min-w-0">
-                  <p className="text-xs font-medium text-emerald-200">
-                    Video selesai & otomatis diunduh
-                  </p>
-                  <p className="truncate font-mono-num text-[11px] text-zinc-300">
-                    {downloadFilename}
-                    {recordedDuration > 0 ? ` · ${formatTime(recordedDuration)}` : ""}
-                  </p>
-                </div>
-                <a
-                  href={downloadUrl}
-                  download={downloadFilename}
-                  className="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-zinc-950 transition-colors hover:bg-emerald-500"
-                >
-                  <Download className="h-3.5 w-3.5" />
-                  <span>Unduh Ulang</span>
-                </a>
+          {!isRecording && batchItems.length > 0 && (
+            <div className="space-y-2.5 rounded-lg border border-emerald-500/35 bg-emerald-500/5 p-3">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-semibold text-emerald-200">
+                  Hasil Batch Export ({doneBatchCount}/{batchItems.length} selesai)
+                </p>
               </div>
+              <div className="space-y-1.5">
+                {batchItems.map((item) => (
+                  <div
+                    key={item.id}
+                    className="flex items-center justify-between gap-2 rounded-md border border-zinc-800 bg-zinc-950/70 px-2.5 py-2"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate text-xs font-medium text-zinc-100">{item.label}</p>
+                      <p className="truncate font-mono-num text-[10px] text-zinc-400">
+                        {item.filename}
+                        {item.durationSec && item.durationSec > 0
+                          ? ` · ${formatTime(item.durationSec)}`
+                          : ""}
+                        {item.status === "error" && item.error ? ` · ${item.error}` : ""}
+                      </p>
+                    </div>
+                    {item.status === "done" && item.downloadUrl ? (
+                      <a
+                        href={item.downloadUrl}
+                        download={item.filename}
+                        className="inline-flex shrink-0 items-center gap-1 rounded-md bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-zinc-950 transition-colors hover:bg-emerald-500"
+                      >
+                        <Download className="h-3 w-3" />
+                        <span>Unduh Ulang</span>
+                      </a>
+                    ) : (
+                      <span className="shrink-0 text-[10px] font-semibold text-zinc-400">
+                        {item.status === "cancelled" ? "Dibatalkan" : item.status === "error" ? "Gagal" : "-"}
+                      </span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {(downloadUrl || completedBatchItems.length > 0) && !isRecording && (
+            <div className="space-y-3">
+              {/* Auto-download confirmation + fixed duration for single export */}
+              {downloadUrl && batchItems.length === 0 && (
+                <div className="flex items-center justify-between gap-3 rounded-lg border border-emerald-500/35 bg-emerald-500/10 p-3">
+                  <div className="min-w-0">
+                    <p className="text-xs font-medium text-emerald-200">
+                      Video selesai & otomatis diunduh
+                    </p>
+                    <p className="truncate font-mono-num text-[11px] text-zinc-300">
+                      {downloadFilename}
+                      {recordedDuration > 0 ? ` · ${formatTime(recordedDuration)}` : ""}
+                    </p>
+                  </div>
+                  <a
+                    href={downloadUrl}
+                    download={downloadFilename}
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-zinc-950 transition-colors hover:bg-emerald-500"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    <span>Unduh Ulang</span>
+                  </a>
+                </div>
+              )}
 
               {/* Upload to Social Platforms */}
               <div className="space-y-2.5 rounded-lg border border-zinc-800 bg-zinc-950/60 p-3">
@@ -484,7 +705,7 @@ export function ExportModal({
           )}
         </div>
 
-        <div className="mt-5 flex items-center justify-end gap-2 border-t border-zinc-800/80 pt-3.5">
+        <div className="mt-5 flex flex-wrap items-center justify-end gap-2 border-t border-zinc-800/80 pt-3.5">
           {!isRecording ? (
             <>
               <button
@@ -496,15 +717,23 @@ export function ExportModal({
               </button>
               <button
                 type="button"
-                onClick={onStartRecording}
-                className="inline-flex h-9 items-center gap-1.5 rounded-md bg-amber-600 px-4 text-xs font-semibold text-zinc-950 transition-colors hover:bg-amber-500"
+                data-testid="start-export-btn"
+                disabled={effectiveBatchActive && orderedBatchRatios.length === 0}
+                onClick={effectiveBatchActive && onStartBatchExport ? onStartBatchExport : onStartRecording}
+                className="inline-flex h-9 items-center gap-1.5 rounded-md bg-amber-600 px-4 text-xs font-semibold text-zinc-950 transition-colors hover:bg-amber-500 disabled:opacity-45"
               >
                 {activeSpeedMode === "fast" ? (
                   <Zap className="h-3.5 w-3.5" />
                 ) : (
                   <Video className="h-3.5 w-3.5" />
                 )}
-                <span>{activeSpeedMode === "fast" ? "Mulai Render Cepat" : "Mulai Rekam"}</span>
+                <span>
+                  {effectiveBatchActive
+                    ? `Mulai Batch (${orderedBatchRatios.length} Video)`
+                    : activeSpeedMode === "fast"
+                      ? "Mulai Render Cepat"
+                      : "Mulai Rekam"}
+                </span>
               </button>
             </>
           ) : (
@@ -512,19 +741,31 @@ export function ExportModal({
               <button
                 type="button"
                 onClick={onMinimize}
-                className="inline-flex h-9 items-center gap-1.5 rounded-md border border-zinc-700 bg-zinc-900 px-3.5 text-xs font-medium text-zinc-200 transition-colors hover:bg-zinc-800"
+                className="inline-flex h-9 items-center gap-1.5 rounded-md border border-zinc-700 bg-zinc-900 px-3 text-xs font-medium text-zinc-200 transition-colors hover:bg-zinc-800"
               >
                 <Minimize2 className="h-3.5 w-3.5" />
-                <span>Minimize ke Latar Belakang</span>
+                <span>Minimize</span>
               </button>
               <button
                 type="button"
-                onClick={onStopRecording}
-                className="inline-flex h-9 items-center gap-1.5 rounded-md bg-red-600 px-4 text-xs font-semibold text-white transition-colors hover:bg-red-500"
+                data-testid="cancel-export-btn"
+                onClick={onCancelRecording}
+                className="inline-flex h-9 items-center gap-1.5 rounded-md border border-red-500/50 bg-red-500/15 px-3.5 text-xs font-semibold text-red-200 transition-colors hover:bg-red-500/25"
               >
-                <Square className="h-3.5 w-3.5 fill-current" />
-                <span>{fastExportProgress ? "Batalkan" : "Stop & Simpan"}</span>
+                <X className="h-3.5 w-3.5" />
+                <span>Batalkan</span>
               </button>
+              {!fastExportProgress && (
+                <button
+                  type="button"
+                  data-testid="stop-save-btn"
+                  onClick={onStopRecording}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-md bg-amber-600 px-4 text-xs font-semibold text-zinc-950 transition-colors hover:bg-amber-500"
+                >
+                  <Square className="h-3.5 w-3.5 fill-current" />
+                  <span>Stop &amp; Simpan</span>
+                </button>
+              )}
             </>
           )}
         </div>
