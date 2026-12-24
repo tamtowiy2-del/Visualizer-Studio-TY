@@ -142,21 +142,12 @@ export function startOpeningAudio(customSoundFile: File | Blob | null): OpeningA
     };
   }
 
-  const AudioCtx =
-    window.AudioContext ||
-    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-  if (!AudioCtx) {
-    return {
-      getBeatFrame: (ms) => computeFallbackBeatFrame(ms),
-      tryResume: () => {},
-      stop: () => {},
-    };
-  }
-
   const mountWallMs = performance.now();
   let disposed = false;
   let audioReady = false;
-  let startedPlayback = false;
+  let playbackMode: "none" | "webaudio" | "htmlaudio" = "none";
+
+  // Web Audio state (preferred when AudioContext is already unlocked, e.g. replay "Uji")
   let ctx: AudioContext | null = null;
   let analyser: AnalyserNode | null = null;
   let masterGain: GainNode | null = null;
@@ -164,8 +155,41 @@ export function startOpeningAudio(customSoundFile: File | Blob | null): OpeningA
   let decodedBuffer: AudioBuffer | null = null;
   let activeSource: AudioBufferSourceNode | null = null;
 
-  const beginPlayback = () => {
-    if (disposed || startedPlayback || !ctx || !analyser || !masterGain || !decodedBuffer) return;
+  // HTML5 Audio state (fast-path autoplay attempt that works immediately when browser permits)
+  let htmlAudio: HTMLAudioElement | null = null;
+  let customObjectUrl: string | null = null;
+  let htmlPlayInFlight = false;
+
+  const stopHtmlAudio = () => {
+    if (!htmlAudio) return;
+    try {
+      htmlAudio.pause();
+      htmlAudio.currentTime = 0;
+    } catch {
+      // ignore
+    }
+  };
+
+  const stopWebAudio = () => {
+    try {
+      activeSource?.stop();
+    } catch {
+      // already stopped
+    }
+    activeSource = null;
+  };
+
+  const beginWebAudio = () => {
+    if (
+      disposed ||
+      playbackMode !== "none" ||
+      !ctx ||
+      !analyser ||
+      !masterGain ||
+      !decodedBuffer
+    ) {
+      return;
+    }
     if (ctx.state !== "running") return;
 
     const elapsedSec = Math.max(0, (performance.now() - mountWallMs) / 1000);
@@ -173,7 +197,9 @@ export function startOpeningAudio(customSoundFile: File | Blob | null): OpeningA
     const remainingSec = Math.min(decodedBuffer.duration - elapsedSec, totalSec - elapsedSec);
     if (remainingSec <= 0.12) return;
 
-    startedPlayback = true;
+    playbackMode = "webaudio";
+    stopHtmlAudio();
+
     const now = ctx.currentTime;
     const fadeStartOffset = Math.max(0, OPENING_EXIT_START_MS / 1000 - elapsedSec);
 
@@ -191,50 +217,148 @@ export function startOpeningAudio(customSoundFile: File | Blob | null): OpeningA
     audioReady = true;
   };
 
-  try {
-    ctx = new AudioCtx();
-    analyser = ctx.createAnalyser();
-    analyser.fftSize = 256;
-    analyser.smoothingTimeConstant = 0.6;
-    freqData = new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount));
+  const tryHtmlAutoplay = () => {
+    if (disposed || playbackMode !== "none" || !htmlAudio || htmlPlayInFlight) return;
+    const elapsedSec = Math.max(0, (performance.now() - mountWallMs) / 1000);
+    if (elapsedSec >= OPENING_DURATION_MS / 1000 - 0.12) return;
 
-    masterGain = ctx.createGain();
-    masterGain.gain.setValueAtTime(0.85, ctx.currentTime);
-    analyser.connect(masterGain);
-    masterGain.connect(ctx.destination);
-
-    const bufferPromise = customSoundFile
-      ? customSoundFile.arrayBuffer()
-      : fetchDefaultOpeningBuffer();
-
-    void bufferPromise
-      .then((buf) => {
-        if (disposed || !ctx || !buf) return null;
-        return ctx.decodeAudioData(buf.slice(0));
-      })
-      .then((decoded) => {
-        if (disposed || !decoded) return;
-        decodedBuffer = decoded;
-        beginPlayback();
-      })
-      .catch(() => {
-        // Fallback curve continues seamlessly if audio decoding fails
-      });
-
-    if (ctx.state === "suspended") {
-      void ctx
-        .resume()
-        .then(() => beginPlayback())
-        .catch(() => {});
+    try {
+      if (elapsedSec > 0.25 && htmlAudio.readyState >= 1) {
+        htmlAudio.currentTime = Math.min(
+          elapsedSec,
+          Math.max(0, (htmlAudio.duration || 5) - 0.15),
+        );
+      }
+      htmlAudio.muted = false;
+      htmlAudio.volume = 0.85;
+      htmlPlayInFlight = true;
+      const playPromise = htmlAudio.play();
+      if (playPromise && typeof playPromise.then === "function") {
+        playPromise
+          .then(() => {
+            htmlPlayInFlight = false;
+            if (disposed || playbackMode === "webaudio") {
+              stopHtmlAudio();
+              return;
+            }
+            playbackMode = "htmlaudio";
+            stopWebAudio();
+            audioReady = true;
+          })
+          .catch(() => {
+            htmlPlayInFlight = false;
+            // Browser blocked autoplay until user gesture; visual fallback stays synced.
+          });
+      } else {
+        htmlPlayInFlight = false;
+      }
+    } catch {
+      htmlPlayInFlight = false;
     }
-  } catch {
-    ctx = null;
-    analyser = null;
+  };
+
+  // Set up HTML5 Audio element immediately so autoplay attempt fires on frame 0 without waiting for fetch/decode
+  if (typeof Audio !== "undefined") {
+    try {
+      const srcUrl = customSoundFile
+        ? (customObjectUrl = URL.createObjectURL(customSoundFile))
+        : DEFAULT_OPENING_AUDIO_URL;
+      const el = new Audio(srcUrl);
+      el.preload = "auto";
+      el.volume = 0.85;
+      el.muted = false;
+      (el as HTMLAudioElement & { playsInline?: boolean }).playsInline = true;
+      htmlAudio = el;
+    } catch {
+      htmlAudio = null;
+    }
+  }
+
+  // Set up Web Audio analyser in parallel for live FFT bars when unlocked
+  const AudioCtx =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+
+  if (AudioCtx) {
+    try {
+      ctx = new AudioCtx();
+      analyser = ctx.createAnalyser();
+      analyser.fftSize = 256;
+      analyser.smoothingTimeConstant = 0.6;
+      freqData = new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount));
+
+      masterGain = ctx.createGain();
+      masterGain.gain.setValueAtTime(0.85, ctx.currentTime);
+      analyser.connect(masterGain);
+      masterGain.connect(ctx.destination);
+
+      const bufferPromise = customSoundFile
+        ? customSoundFile.arrayBuffer()
+        : fetchDefaultOpeningBuffer();
+
+      void bufferPromise
+        .then((buf) => {
+          if (disposed || !ctx || !buf) return null;
+          return ctx.decodeAudioData(buf.slice(0));
+        })
+        .then((decoded) => {
+          if (disposed || !decoded) return;
+          decodedBuffer = decoded;
+          beginWebAudio();
+        })
+        .catch(() => {
+          // HTML5 Audio or fallback envelope handles playback cleanly
+        });
+
+      if (ctx.state === "suspended") {
+        void ctx
+          .resume()
+          .then(() => beginWebAudio())
+          .catch(() => {});
+      }
+    } catch {
+      ctx = null;
+      analyser = null;
+    }
+  }
+
+  // Attempt immediate unmuted HTML5 autoplay when AudioContext is not already running
+  if (!ctx || ctx.state !== "running") {
+    tryHtmlAutoplay();
   }
 
   return {
     getBeatFrame: (elapsedMs: number): OpeningBeatFrame => {
-      if (!ctx || !analyser || !freqData || !audioReady || ctx.state !== "running") {
+      const outroFade =
+        elapsedMs >= OPENING_EXIT_START_MS
+          ? Math.max(
+              0,
+              1 - (elapsedMs - OPENING_EXIT_START_MS) / (OPENING_DURATION_MS - OPENING_EXIT_START_MS),
+            )
+          : 1;
+
+      // Sync fade-out cleanly on HTML5 Audio path
+      if (playbackMode === "htmlaudio" && htmlAudio && !htmlAudio.paused) {
+        try {
+          htmlAudio.volume = Math.max(0, Math.min(0.85, 0.85 * outroFade));
+        } catch {
+          // ignore
+        }
+        const frame = computeFallbackBeatFrame(elapsedMs);
+        return {
+          ...frame,
+          isAudioPlaying: true,
+        };
+      }
+
+      if (
+        playbackMode !== "webaudio" ||
+        !ctx ||
+        !analyser ||
+        !freqData ||
+        !audioReady ||
+        ctx.state !== "running"
+      ) {
         return computeFallbackBeatFrame(elapsedMs);
       }
 
@@ -250,11 +374,6 @@ export function startOpeningAudio(customSoundFile: File | Blob | null): OpeningA
       const midEnd = Math.max(bassEnd + 4, Math.min(len, 32));
       for (let i = bassEnd; i < midEnd; i += 1) midSum += freqData[i];
       const rawMid = midSum / ((midEnd - bassEnd) * 255);
-
-      const outroFade =
-        elapsedMs >= OPENING_EXIT_START_MS
-          ? Math.max(0, 1 - (elapsedMs - OPENING_EXIT_START_MS) / (OPENING_DURATION_MS - OPENING_EXIT_START_MS))
-          : 1;
 
       const bass = Math.max(0, Math.min(1, rawBass * 1.45 * outroFade));
       const mid = Math.max(0, Math.min(1, rawMid * 1.45 * outroFade));
@@ -276,22 +395,43 @@ export function startOpeningAudio(customSoundFile: File | Blob | null): OpeningA
       };
     },
     tryResume: () => {
+      if (playbackMode !== "none") return;
       if (ctx && (ctx.state === "suspended" || (ctx.state as string) === "interrupted")) {
         void ctx
           .resume()
-          .then(() => beginPlayback())
-          .catch(() => {});
+          .then(() => {
+            if (decodedBuffer) beginWebAudio();
+            else tryHtmlAutoplay();
+          })
+          .catch(() => {
+            tryHtmlAutoplay();
+          });
+      } else if (decodedBuffer) {
+        beginWebAudio();
       } else {
-        beginPlayback();
+        tryHtmlAutoplay();
       }
     },
     stop: () => {
       disposed = true;
-      try {
-        activeSource?.stop();
-      } catch {
-        // already stopped
+      stopHtmlAudio();
+      if (htmlAudio) {
+        try {
+          htmlAudio.src = "";
+        } catch {
+          // ignore
+        }
+        htmlAudio = null;
       }
+      if (customObjectUrl) {
+        try {
+          URL.revokeObjectURL(customObjectUrl);
+        } catch {
+          // ignore
+        }
+        customObjectUrl = null;
+      }
+      stopWebAudio();
       if (masterGain && ctx) {
         try {
           masterGain.gain.cancelScheduledValues(ctx.currentTime);
