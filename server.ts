@@ -486,6 +486,45 @@ async function startServer() {
   });
 
   if (!IS_PROD) {
+    // Self-destructing SW script so any browser still stuck with an older dev-sw.js
+    // immediately purges stale caches, unregisters itself, and reloads cleanly.
+    const selfDestructSw = `
+self.addEventListener("install", () => { self.skipWaiting(); });
+self.addEventListener("activate", (event) => {
+  event.waitUntil((async () => {
+    try {
+      const keys = await caches.keys();
+      await Promise.all(keys.map((k) => caches.delete(k)));
+    } catch {}
+    try {
+      await self.registration.unregister();
+    } catch {}
+    try {
+      const clients = await self.clients.matchAll({ type: "window" });
+      for (const client of clients) {
+        if ("navigate" in client) {
+          client.navigate(client.url);
+        }
+      }
+    } catch {}
+  })());
+});
+`;
+    app.get(["/dev-sw.js", "/sw.js"], (_req, res) => {
+      res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+      res.setHeader("Service-Worker-Allowed", "/");
+      res.type("application/javascript").send(selfDestructSw);
+    });
+    app.get("/manifest.webmanifest", (_req, res) => {
+      res.status(404).end();
+    });
+    app.use((req, res, next) => {
+      if (req.path === "/" || req.path.endsWith(".html")) {
+        res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+      }
+      next();
+    });
+
     // Vite 8 still injects /@vite/client that tries ws://host:24678 even when
     // middlewareMode has hmr:false & ws:false. Serve a minimal style/hot-context
     // shim so dev loads cleanly with zero WebSocket errors behind proxies.
@@ -546,8 +585,21 @@ export class ErrorOverlay extends HTMLElement {}
   } else {
     const distPath = path.resolve(__dirname, "dist");
     if (fs.existsSync(distPath)) {
-      app.use(express.static(distPath));
+      app.use(
+        express.static(distPath, {
+          setHeaders(res, filePath) {
+            if (
+              filePath.endsWith("index.html") ||
+              filePath.endsWith("sw.js") ||
+              filePath.endsWith("manifest.webmanifest")
+            ) {
+              res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+            }
+          },
+        }),
+      );
       app.get("*", (_req, res) => {
+        res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
         res.sendFile(path.join(distPath, "index.html"));
       });
     }

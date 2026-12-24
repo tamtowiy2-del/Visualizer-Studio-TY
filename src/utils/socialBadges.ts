@@ -204,7 +204,7 @@ export function drawSocialBadgesOnCanvas(
   width: number,
   height: number,
   state: SocialBadgeState,
-  opts?: { hasCornerLogo?: boolean; beatEnergy?: number },
+  opts?: { hasCornerLogo?: boolean; beatEnergy?: number; isLight?: boolean },
 ): void {
   const badges = getActiveSocialBadges(state);
   if (badges.length === 0) return;
@@ -258,12 +258,16 @@ export function drawSocialBadgesOnCanvas(
       y += pillH + gap;
     }
 
-    // Subtle frosted dark pill for contrast over bright or busy video backgrounds
+    // Subtle frosted pill adapting cleanly to dark or light video theme
+    const isLight = Boolean(opts?.isLight);
     drawRoundedRectPath(ctx, x, y, pillW, pillH, pillH / 2);
-    ctx.fillStyle = "rgba(9, 9, 11, 0.72)";
+    ctx.fillStyle = isLight ? "rgba(255, 255, 255, 0.84)" : "rgba(9, 9, 11, 0.72)";
     ctx.fill();
-    ctx.strokeStyle =
-      beatGlow > 0.35
+    ctx.strokeStyle = isLight
+      ? beatGlow > 0.35
+        ? `rgba(15, 23, 42, ${(0.22 + beatGlow * 0.22).toFixed(2)})`
+        : "rgba(15, 23, 42, 0.14)"
+      : beatGlow > 0.35
         ? `rgba(255, 255, 255, ${(0.2 + beatGlow * 0.25).toFixed(2)})`
         : "rgba(255, 255, 255, 0.16)";
     ctx.lineWidth = Math.max(1, baseDim * 0.0018);
@@ -273,8 +277,8 @@ export function drawSocialBadgesOnCanvas(
     const centerY = y + pillH / 2;
     drawPlatformIcon(ctx, badge.id, iconCx, centerY, iconSize);
 
-    ctx.fillStyle = "rgba(250, 250, 250, 0.96)";
-    ctx.shadowColor = "rgba(0, 0, 0, 0.45)";
+    ctx.fillStyle = isLight ? "rgba(15, 23, 42, 0.94)" : "rgba(250, 250, 250, 0.96)";
+    ctx.shadowColor = isLight ? "rgba(255, 255, 255, 0.55)" : "rgba(0, 0, 0, 0.45)";
     ctx.shadowBlur = 4;
     ctx.fillText(text, x + pillPadX + iconSize + iconSize * 0.34, centerY + 0.5);
     ctx.shadowBlur = 0;

@@ -4,10 +4,13 @@ import { VisualizerRenderer } from "./canvas/renderVisualizer";
 import { ControlSidebar } from "./components/ControlSidebar";
 import { ExportModal } from "./components/ExportModal";
 import { FullscreenGate } from "./components/FullscreenGate";
+import { GuideModal } from "./components/GuideModal";
 import { OfflineIndicator } from "./components/OfflineIndicator";
+import { OpeningAnimation } from "./components/OpeningAnimation";
 import { PreviewStage } from "./components/PreviewStage";
 import { TopBar } from "./components/TopBar";
 import {
+  DEFAULT_LOGO_URL,
   DEFAULT_STUDIO_STATE,
   QUICK_PRESETS,
 } from "./constants/presets";
@@ -60,73 +63,90 @@ import {
 
 const STORAGE_KEY = "ty-visualizer-studio-v2";
 
+function sanitizeStudioState(raw: unknown): StudioState {
+  if (!raw || typeof raw !== "object") return DEFAULT_STUDIO_STATE;
+  const parsed = raw as Partial<StudioState>;
+  return {
+    ...DEFAULT_STUDIO_STATE,
+    ...parsed,
+    // Guard against stale blob/custom media presets on fresh reload
+    bgPreset:
+      parsed.bgPreset === "custom_image" || parsed.bgPreset === "custom_video"
+        ? DEFAULT_STUDIO_STATE.bgPreset
+        : (parsed.bgPreset ?? DEFAULT_STUDIO_STATE.bgPreset),
+    // Upgrade legacy default artist name automatically
+    artistName:
+      parsed.artistName === "Aruna Akustik"
+        ? "TY MUSIC STUDIO"
+        : (parsed.artistName ?? DEFAULT_STUDIO_STATE.artistName),
+    // Ensure array shapes for 10-band EQ and metronome accents stay valid
+    eqBands10:
+      Array.isArray(parsed.eqBands10) && parsed.eqBands10.length === 10
+        ? (parsed.eqBands10.map((v) =>
+            typeof v === "number" && Number.isFinite(v) ? v : 0
+          ) as [number, number, number, number, number, number, number, number, number, number])
+        : DEFAULT_STUDIO_STATE.eqBands10,
+    metroAccents:
+      Array.isArray(parsed.metroAccents) && parsed.metroAccents.length >= 1
+        ? parsed.metroAccents.map((v) => (typeof v === "number" && Number.isFinite(v) ? v : 1))
+        : DEFAULT_STUDIO_STATE.metroAccents,
+    themeMode:
+      parsed.themeMode === "light" || parsed.themeMode === "dark"
+        ? parsed.themeMode
+        : DEFAULT_STUDIO_STATE.themeMode,
+    themeAccent: THEME_ACCENTS.some((t) => t.id === parsed.themeAccent)
+      ? (parsed.themeAccent as StudioState["themeAccent"])
+      : DEFAULT_STUDIO_STATE.themeAccent,
+    bgBeatMotion: parsed.bgBeatMotion ?? DEFAULT_STUDIO_STATE.bgBeatMotion,
+    logoBeatMotion: parsed.logoBeatMotion ?? DEFAULT_STUDIO_STATE.logoBeatMotion,
+    beatMotionIntensity:
+      typeof parsed.beatMotionIntensity === "number" && Number.isFinite(parsed.beatMotionIntensity)
+        ? parsed.beatMotionIntensity
+        : DEFAULT_STUDIO_STATE.beatMotionIntensity,
+    beatSensitivity:
+      typeof parsed.beatSensitivity === "number" && Number.isFinite(parsed.beatSensitivity)
+        ? parsed.beatSensitivity
+        : DEFAULT_STUDIO_STATE.beatSensitivity,
+    showCenterEmblem:
+      typeof parsed.showCenterEmblem === "boolean"
+        ? parsed.showCenterEmblem
+        : DEFAULT_STUDIO_STATE.showCenterEmblem,
+    showSocialBadges:
+      typeof parsed.showSocialBadges === "boolean"
+        ? parsed.showSocialBadges
+        : DEFAULT_STUDIO_STATE.showSocialBadges,
+    socialInstagram: typeof parsed.socialInstagram === "string" ? parsed.socialInstagram : "",
+    socialTiktok: typeof parsed.socialTiktok === "string" ? parsed.socialTiktok : "",
+    socialFacebook: typeof parsed.socialFacebook === "string" ? parsed.socialFacebook : "",
+    socialYoutube: typeof parsed.socialYoutube === "string" ? parsed.socialYoutube : "",
+    socialBadgeLayout:
+      parsed.socialBadgeLayout === "row" || parsed.socialBadgeLayout === "stack"
+        ? parsed.socialBadgeLayout
+        : DEFAULT_STUDIO_STATE.socialBadgeLayout,
+    socialBadgeSize:
+      typeof parsed.socialBadgeSize === "number" && Number.isFinite(parsed.socialBadgeSize)
+        ? parsed.socialBadgeSize
+        : DEFAULT_STUDIO_STATE.socialBadgeSize,
+    particleUseThemeColor:
+      typeof parsed.particleUseThemeColor === "boolean"
+        ? parsed.particleUseThemeColor
+        : DEFAULT_STUDIO_STATE.particleUseThemeColor,
+    lyricBackdropTheme:
+      parsed.lyricBackdropTheme === "light" || parsed.lyricBackdropTheme === "dark"
+        ? parsed.lyricBackdropTheme
+        : DEFAULT_STUDIO_STATE.lyricBackdropTheme,
+    lyricSize:
+      typeof parsed.lyricSize === "number" && Number.isFinite(parsed.lyricSize)
+        ? Math.max(18, Math.min(75, parsed.lyricSize))
+        : DEFAULT_STUDIO_STATE.lyricSize,
+  };
+}
+
 function loadSavedState(): StudioState {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return DEFAULT_STUDIO_STATE;
-    const parsed = JSON.parse(raw) as Partial<StudioState>;
-    return {
-      ...DEFAULT_STUDIO_STATE,
-      ...parsed,
-      // Guard against stale blob/custom media presets on fresh reload
-      bgPreset:
-        parsed.bgPreset === "custom_image" || parsed.bgPreset === "custom_video"
-          ? DEFAULT_STUDIO_STATE.bgPreset
-          : (parsed.bgPreset ?? DEFAULT_STUDIO_STATE.bgPreset),
-      // Upgrade legacy default artist name automatically
-      artistName:
-        parsed.artistName === "Aruna Akustik"
-          ? "TY MUSIC STUDIO"
-          : (parsed.artistName ?? DEFAULT_STUDIO_STATE.artistName),
-      // Ensure array shapes for 10-band EQ and metronome accents stay valid
-      eqBands10:
-        Array.isArray(parsed.eqBands10) && parsed.eqBands10.length === 10
-          ? (parsed.eqBands10.map((v) =>
-              typeof v === "number" && Number.isFinite(v) ? v : 0
-            ) as [number, number, number, number, number, number, number, number, number, number])
-          : DEFAULT_STUDIO_STATE.eqBands10,
-      metroAccents:
-        Array.isArray(parsed.metroAccents) && parsed.metroAccents.length >= 1
-          ? parsed.metroAccents.map((v) => (typeof v === "number" && Number.isFinite(v) ? v : 1))
-          : DEFAULT_STUDIO_STATE.metroAccents,
-      themeMode:
-        parsed.themeMode === "light" || parsed.themeMode === "dark"
-          ? parsed.themeMode
-          : DEFAULT_STUDIO_STATE.themeMode,
-      themeAccent: THEME_ACCENTS.some((t) => t.id === parsed.themeAccent)
-        ? (parsed.themeAccent as StudioState["themeAccent"])
-        : DEFAULT_STUDIO_STATE.themeAccent,
-      bgBeatMotion: parsed.bgBeatMotion ?? DEFAULT_STUDIO_STATE.bgBeatMotion,
-      logoBeatMotion: parsed.logoBeatMotion ?? DEFAULT_STUDIO_STATE.logoBeatMotion,
-      beatMotionIntensity:
-        typeof parsed.beatMotionIntensity === "number" && Number.isFinite(parsed.beatMotionIntensity)
-          ? parsed.beatMotionIntensity
-          : DEFAULT_STUDIO_STATE.beatMotionIntensity,
-      beatSensitivity:
-        typeof parsed.beatSensitivity === "number" && Number.isFinite(parsed.beatSensitivity)
-          ? parsed.beatSensitivity
-          : DEFAULT_STUDIO_STATE.beatSensitivity,
-      showCenterEmblem:
-        typeof parsed.showCenterEmblem === "boolean"
-          ? parsed.showCenterEmblem
-          : DEFAULT_STUDIO_STATE.showCenterEmblem,
-      showSocialBadges:
-        typeof parsed.showSocialBadges === "boolean"
-          ? parsed.showSocialBadges
-          : DEFAULT_STUDIO_STATE.showSocialBadges,
-      socialInstagram: typeof parsed.socialInstagram === "string" ? parsed.socialInstagram : "",
-      socialTiktok: typeof parsed.socialTiktok === "string" ? parsed.socialTiktok : "",
-      socialFacebook: typeof parsed.socialFacebook === "string" ? parsed.socialFacebook : "",
-      socialYoutube: typeof parsed.socialYoutube === "string" ? parsed.socialYoutube : "",
-      socialBadgeLayout:
-        parsed.socialBadgeLayout === "row" || parsed.socialBadgeLayout === "stack"
-          ? parsed.socialBadgeLayout
-          : DEFAULT_STUDIO_STATE.socialBadgeLayout,
-      socialBadgeSize:
-        typeof parsed.socialBadgeSize === "number" && Number.isFinite(parsed.socialBadgeSize)
-          ? parsed.socialBadgeSize
-          : DEFAULT_STUDIO_STATE.socialBadgeSize,
-    };
+    return sanitizeStudioState(JSON.parse(raw));
   } catch {
     return DEFAULT_STUDIO_STATE;
   }
@@ -146,7 +166,7 @@ function fileToBase64(file: File): Promise<string> {
 }
 
 function chooseSupportedVideoFormat(): { mimeType: string; ext: "mp4" | "webm"; isNativeMp4: boolean } {
-  if (typeof MediaRecorder === "undefined") {
+  if (typeof MediaRecorder === "undefined" || typeof MediaRecorder.isTypeSupported !== "function") {
     return { mimeType: "", ext: "mp4", isNativeMp4: false };
   }
   const mp4Candidates = [
@@ -212,6 +232,11 @@ export default function App() {
   );
   const [fsDismissed, setFsDismissed] = useState<boolean>(false);
   const [fsFallbackAllowed, setFsFallbackAllowed] = useState<boolean>(false);
+  const [showOpening, setShowOpening] = useState<boolean>(true);
+  const [openingKey, setOpeningKey] = useState<number>(0);
+  const [openingSoundFile, setOpeningSoundFile] = useState<File | null>(null);
+  const [openingSoundName, setOpeningSoundName] = useState<string | null>(null);
+  const [guideOpen, setGuideOpen] = useState<boolean>(false);
 
   // Lyrics state
   const [rawLyricsText, setRawLyricsText] = useState<string>("");
@@ -257,6 +282,7 @@ export default function App() {
   const bgImageRef = useRef<HTMLImageElement | null>(null);
   const bgVideoRef = useRef<HTMLVideoElement | null>(null);
   const logoImageRef = useRef<HTMLImageElement | null>(null);
+  const defaultLogoImageRef = useRef<HTMLImageElement | null>(null);
   const bgImageFileRef = useRef<File | null>(null);
   const bgVideoFileRef = useRef<File | null>(null);
   const logoFileRef = useRef<File | null>(null);
@@ -266,6 +292,7 @@ export default function App() {
   const objectUrlsRef = useRef<string[]>([]);
 
   const stateRef = useRef<StudioState>(state);
+  const showOpeningRef = useRef<boolean>(showOpening);
   const lyricsRef = useRef<LyricLine[]>(lyrics);
   const isRecordingRef = useRef<boolean>(false);
   const exportSettingsRef = useRef<ExportSettings>(exportSettings);
@@ -278,6 +305,10 @@ export default function App() {
   useEffect(() => {
     stateRef.current = state;
   }, [state]);
+
+  useEffect(() => {
+    showOpeningRef.current = showOpening;
+  }, [showOpening]);
 
   useEffect(() => {
     lyricsRef.current = lyrics;
@@ -313,6 +344,12 @@ export default function App() {
     const engine = new StudioAudioEngine();
     audioEngineRef.current = engine;
     rendererRef.current = new VisualizerRenderer();
+
+    // Preload uploaded metallic TY monogram logo as default canvas logo/emblem
+    const defLogo = new Image();
+    defLogo.crossOrigin = "anonymous";
+    defLogo.src = DEFAULT_LOGO_URL;
+    defaultLogoImageRef.current = defLogo;
 
     const unsubscribeBeat = engine.onMetronomeBeat((beatIndex) => {
       setActiveBeat(beatIndex);
@@ -502,12 +539,17 @@ export default function App() {
     let fpsLastTs = startTs;
     let uiLastTs = startTs;
 
+    let renderedInitialFrame = false;
+
     const tick = (now: number) => {
       rafId = window.requestAnimationFrame(tick);
+      if (document.hidden && !isRecordingRef.current) return;
+      if (showOpeningRef.current && renderedInitialFrame && !isRecordingRef.current) return;
       const canvas = canvasRef.current;
       const engine = audioEngineRef.current;
       const renderer = rendererRef.current;
       if (!canvas || !engine || !renderer) return;
+      renderedInitialFrame = true;
 
       const s = stateRef.current;
       const dims = getExportDimensions(
@@ -540,7 +582,7 @@ export default function App() {
         lyrics: lyricsRef.current,
         bgImageEl: bgImageRef.current,
         bgVideoEl: bgVideoRef.current,
-        logoImageEl: logoImageRef.current,
+        logoImageEl: logoImageRef.current ?? defaultLogoImageRef.current,
       });
 
       fpsFrames += 1;
@@ -780,26 +822,47 @@ export default function App() {
     void deleteMediaBlob("logo");
   }, []);
 
+  const handleImportOpeningSound = useCallback((file: File) => {
+    setOpeningSoundFile(file);
+    setOpeningSoundName(file.name);
+    void saveMediaBlob("openingSound", file, file.name).catch(() => {});
+    showToast(`Suara opening disimpan: ${file.name}`);
+  }, [showToast]);
+
+  const handleClearOpeningSound = useCallback(() => {
+    setOpeningSoundFile(null);
+    setOpeningSoundName(null);
+    void deleteMediaBlob("openingSound");
+    showToast("Suara opening dikembalikan ke bawaan studio");
+  }, [showToast]);
+
+  const handleReplayOpening = useCallback(() => {
+    setOpeningKey((k) => k + 1);
+    setShowOpening(true);
+  }, []);
+
   // Hydrate previously edited state, lyrics & uploaded files from IndexedDB once on mount
   useEffect(() => {
     let cancelled = false;
     const hydrate = async () => {
       try {
-        const [snapshot, projects] = await Promise.all([
+        const [snapshot, projects, savedOpeningSound] = await Promise.all([
           loadProjectSnapshot(),
           listNamedLibraryProjects(),
+          loadMediaBlob("openingSound"),
         ]);
         if (cancelled) return;
         setSavedProjects(projects);
+        if (savedOpeningSound) {
+          setOpeningSoundFile(savedOpeningSound);
+          setOpeningSoundName(savedOpeningSound.name);
+        }
 
         if (snapshot) {
           setLastSavedAt(snapshot.updatedAt);
           setSaveStatus("saved");
           if (snapshot.state) {
-            setState((prev) => ({
-              ...prev,
-              ...snapshot.state,
-            }));
+            setState(sanitizeStudioState(snapshot.state));
           }
 
           const [savedAudio, savedBgImg, savedBgVid, savedLogo] = await Promise.all([
@@ -1411,7 +1474,7 @@ export default function App() {
           rendererFactory: () => new VisualizerRenderer(),
           bgImageEl: bgImageRef.current,
           bgVideoEl: bgVideoRef.current,
-          logoImageEl: logoImageRef.current,
+          logoImageEl: logoImageRef.current ?? defaultLogoImageRef.current,
           presetBgImages: new Map(),
           signal: abort.signal,
           onProgress: (p) => {
@@ -1502,7 +1565,7 @@ export default function App() {
   }, [state.aspectRatio, exportSettings.resolution]);
 
   return (
-    <div className="studio-app-shell flex min-h-[100dvh] flex-col bg-[#09090b] text-zinc-100 lg:h-[100dvh] lg:overflow-hidden">
+    <div className="studio-app-shell flex h-[100dvh] flex-col overflow-hidden bg-[#09090b] text-zinc-100">
       <TopBar
         aspectRatio={state.aspectRatio}
         isFullscreen={isFullscreen}
@@ -1511,11 +1574,15 @@ export default function App() {
         saveStatus={saveStatus}
         lastSavedAt={lastSavedAt}
         savedProjects={savedProjects}
+        openingSoundName={openingSoundName}
         onAspectRatioChange={(ratio) => updateState({ aspectRatio: ratio })}
         onThemeModeChange={(mode) => updateState({ themeMode: mode })}
         onThemeAccentChange={(accent) => updateState({ themeAccent: accent })}
         onImportAudio={handleImportAudio}
         onImportLyrics={handleImportLyrics}
+        onImportOpeningSound={handleImportOpeningSound}
+        onClearOpeningSound={handleClearOpeningSound}
+        onReplayOpening={handleReplayOpening}
         onSaveProject={handleSaveProject}
         onLoadProject={(f) => void handleLoadProject(f)}
         onSaveNamedProject={handleSaveNamedProject}
@@ -1523,13 +1590,14 @@ export default function App() {
         onDeleteNamedProject={handleDeleteNamedProject}
         onClearBrowserData={handleClearBrowserData}
         onToggleFullscreen={handleToggleFullscreen}
+        onOpenGuide={() => setGuideOpen(true)}
         onOpenExport={() => {
           setExportMinimized(false);
           setExportOpen(true);
         }}
       />
 
-      <div className="flex flex-1 flex-col lg:min-h-0 lg:flex-row">
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain lg:flex-row lg:overflow-hidden">
         <PreviewStage
           canvasRef={canvasRef}
           aspectRatio={state.aspectRatio}
@@ -1665,7 +1733,17 @@ export default function App() {
         </button>
       )}
 
-      {!isFullscreen && !fsDismissed && (
+      <GuideModal isOpen={guideOpen} onClose={() => setGuideOpen(false)} />
+
+      {showOpening && (
+        <OpeningAnimation
+          key={openingKey}
+          customSoundFile={openingSoundFile}
+          onComplete={() => setShowOpening(false)}
+        />
+      )}
+
+      {!showOpening && !isFullscreen && !fsDismissed && (
         <FullscreenGate
           onEnterFullscreen={handleEnterFullscreen}
           fallbackAllowed={fsFallbackAllowed}

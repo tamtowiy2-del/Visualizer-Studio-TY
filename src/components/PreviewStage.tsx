@@ -133,21 +133,21 @@ export function PreviewStage({
           />
 
           {!hasAudio && !isDragging && (
-            <div className="studio-canvas-overlay pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 bg-zinc-950/35 p-4 text-center">
-              <div className="flex h-11 w-11 items-center justify-center rounded-full border border-amber-500/40 bg-zinc-950/80 text-amber-400 backdrop-blur-sm">
-                <Music2 className="h-5 w-5" />
+            <div className="pointer-events-none absolute inset-x-0 bottom-0 flex justify-center px-3 pb-3 sm:pb-4">
+              <div className="studio-empty-hint flex max-w-full items-center gap-2 rounded-full border border-white/10 bg-zinc-950/75 px-3.5 py-1.5 backdrop-blur-md shadow-lg">
+                <Music2 className="studio-empty-icon h-3.5 w-3.5 shrink-0 text-amber-400" />
+                <p className="studio-empty-title truncate text-[11px] font-medium text-zinc-100 sm:text-xs">
+                  Tarik &amp; lepaskan audio atau klik Import Audio
+                </p>
+                <span className="studio-empty-sub hidden text-[10px] text-zinc-400 sm:inline">
+                  · MP3, WAV, M4A, OGG, FLAC
+                </span>
               </div>
-              <p className="text-sm font-medium text-zinc-100 drop-shadow">
-                Tarik & lepaskan file audio atau klik Import Audio
-              </p>
-              <p className="text-[11px] text-zinc-400 drop-shadow">
-                Mendukung MP3, WAV, M4A, OGG, FLAC & WebM
-              </p>
             </div>
           )}
 
           {isDragging && (
-            <div className="studio-canvas-overlay pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 bg-zinc-950/85 backdrop-blur-sm">
+            <div className="studio-drag-overlay pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 bg-zinc-950/85 backdrop-blur-sm">
               <Upload className="h-8 w-8 text-amber-400" />
               <p className="text-sm font-medium text-zinc-100">
                 Lepaskan file audio di sini

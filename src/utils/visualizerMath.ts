@@ -205,22 +205,25 @@ export function computeBgBeatTransform(
   let flashAlpha = 0;
 
   if (mode === "pulse" || mode === "dynamic") {
-    scale = 1 + bass * strength + impulse * 0.028 * amt;
+    scale = 1 + bass * (strength * 1.4 + 0.03 * amt) + impulse * 0.055 * amt;
   }
   if (mode === "shake" || mode === "dynamic") {
-    const kickScale = mode === "dynamic" ? 0.011 : 0.016;
-    offsetX += polarity * impulse * width * kickScale * amt;
-    offsetY += -impulse * height * (kickScale * 0.65) * amt;
-    rotationRad += polarity * impulse * 0.0085 * amt;
-    scale = Math.max(scale, 1.055 + impulse * 0.02 * amt);
+    const kickScale = mode === "dynamic" ? 0.015 : 0.022;
+    const energy = Math.max(impulse, bass * 0.55);
+    offsetX += polarity * energy * width * kickScale * amt;
+    offsetY += -energy * height * (kickScale * 0.65) * amt;
+    rotationRad += polarity * energy * 0.012 * amt;
+    scale = Math.max(scale, 1.075 + energy * 0.03 * amt);
   }
   if (mode === "drift") {
-    offsetX += Math.sin(elapsedSec * 1.8) * width * (0.014 + bass * 0.018) * amt + polarity * impulse * width * 0.012 * amt;
-    offsetY += Math.cos(elapsedSec * 1.4) * height * (0.01 + bass * 0.014) * amt;
-    scale = Math.max(scale, 1.07 + bass * strength);
+    offsetX += Math.sin(elapsedSec * 2.1) * width * (0.016 + bass * 0.022) * amt + polarity * impulse * width * 0.018 * amt;
+    offsetY += Math.cos(elapsedSec * 1.6) * height * (0.012 + bass * 0.018) * amt;
+    scale = Math.max(scale, 1.08 + bass * Math.max(0.04, strength));
   }
   if (mode === "flash" || mode === "dynamic") {
-    flashAlpha = Math.min(mode === "flash" ? 0.28 : 0.16, impulse * (mode === "flash" ? 0.24 : 0.13) * amt);
+    const flashEnergy = Math.max(impulse, Math.max(0, bass - 0.35) * 0.85);
+    flashAlpha = Math.min(mode === "flash" ? 0.38 : 0.22, flashEnergy * (mode === "flash" ? 0.34 : 0.18) * amt);
+    scale = Math.max(scale, 1 + impulse * 0.02 * amt);
   }
 
   return { scale, offsetX, offsetY, rotationRad, flashAlpha };
@@ -246,32 +249,61 @@ export function computeLogoBeatTransform(
     return { scale: 1, offsetX: 0, offsetY: 0, rotationRad: 0, flashAlpha: 0 };
   }
 
-  let scale = 1 + bass * strength * 1.25;
+  const energy = Math.max(impulse, bass * 0.6);
+  let scale = 1 + bass * (strength * 1.8 + 0.045 * amt);
   let offsetX = 0;
   let offsetY = 0;
   let rotationRad = 0;
-  let flashAlpha = impulse * 0.35 * amt;
+  let flashAlpha = energy * 0.42 * amt;
 
   if (mode === "pulse" || mode === "dynamic") {
-    scale += impulse * 0.095 * amt;
+    scale += impulse * 0.14 * amt;
   }
   if (mode === "bounce" || mode === "dynamic") {
-    offsetY -= impulse * 18 * scaleUnit * amt;
-    scale += impulse * 0.055 * amt;
+    offsetY -= energy * 24 * scaleUnit * amt;
+    scale += impulse * 0.08 * amt;
   }
   if (mode === "shake") {
-    offsetX += polarity * impulse * 14 * scaleUnit * amt;
-    offsetY += impulse * 5 * scaleUnit * amt;
-    rotationRad += polarity * impulse * 0.065 * amt;
-    scale += impulse * 0.06 * amt;
+    offsetX += polarity * energy * 18 * scaleUnit * amt;
+    offsetY += energy * 7 * scaleUnit * amt;
+    rotationRad += polarity * energy * 0.09 * amt;
+    scale += impulse * 0.085 * amt;
   }
   if (mode === "swing" || mode === "dynamic") {
-    rotationRad += polarity * impulse * (mode === "swing" ? 0.14 : 0.075) * amt;
+    rotationRad += polarity * energy * (mode === "swing" ? 0.2 : 0.1) * amt;
   }
   if (mode === "spin_kick") {
-    rotationRad += impulse * 0.22 * amt;
-    scale += impulse * 0.06 * amt;
+    rotationRad += (impulse * 0.34 + bass * 0.12) * amt;
+    scale += impulse * 0.08 * amt;
   }
 
-  return { scale, offsetX, offsetY, rotationRad, flashAlpha: Math.min(0.65, flashAlpha) };
+  return { scale, offsetX, offsetY, rotationRad, flashAlpha: Math.min(0.75, flashAlpha) };
 }
+
+/**
+ * Relative luminance (0 = pure black, 1 = pure white) for contrast-aware canvas text.
+ */
+export function getColorLuminance(hex: string): number {
+  const { r, g, b } = hexToRgb(hex);
+  const srgb = [r, g, b].map((c) => {
+    const v = c / 255;
+    return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+  });
+  return 0.2126 * srgb[0] + 0.7152 * srgb[1] + 0.0722 * srgb[2];
+}
+
+/**
+ * Automatically adapts default near-white text to dark ink when video theme is light.
+ */
+export function ensureReadableTextColor(
+  preferredColor: string,
+  isLightSurface: boolean,
+  darkFallback = "#0f172a",
+  lightFallback = "#f8fafc"
+): string {
+  const lum = getColorLuminance(preferredColor);
+  if (isLightSurface && lum > 0.62) return darkFallback;
+  if (!isLightSurface && lum < 0.14) return lightFallback;
+  return preferredColor;
+}
+

@@ -8,6 +8,10 @@ import type {
   VisualizerMode,
 } from "../types/studio";
 
+export const DEFAULT_LOGO_URL = "/assets/aistudio/Logo_Monogram_TY_Metalik_Modern_5798d2f7.png";
+export const DEFAULT_OPENING_AUDIO_URL =
+  "/assets/aistudio/shidenbeatsmusic-guitar-jingle-hard-rock-style-21867_213e4949.mp3";
+
 export const DUSK_HORIZON_BG_URL = "/src/assets/images/bg_dusk_horizon_1797866388728.jpg";
 export const STUDIO_BOKEH_BG_URL = "/src/assets/images/bg_vinyl_studio_1797866389247.jpg";
 export const STAGE_SPOTLIGHT_BG_URL = "/src/assets/images/bg_stage_spotlight_1797895192468.jpg";
@@ -15,6 +19,9 @@ export const RAINY_WINDOW_BG_URL = "/src/assets/images/bg_rainy_window_179789519
 export const COSMIC_NEBULA_BG_URL = "/src/assets/images/bg_cosmic_nebula_1797895192669.jpg";
 export const FOREST_MIST_BG_URL = "/src/assets/images/bg_forest_mist_1797895208356.jpg";
 export const MOONLIT_OCEAN_BG_URL = "/src/assets/images/bg_moonlit_ocean_1797895207926.jpg";
+export const NEON_CITY_BG_URL = "/src/assets/images/bg_neon_city_1798074743290.jpg";
+export const DESERT_SUNSET_BG_URL = "/src/assets/images/bg_desert_sunset_1798074743793.jpg";
+export const CONCERT_CROWD_BG_URL = "/src/assets/images/bg_concert_crowd_1798074744927.jpg";
 
 export const DEFAULT_STUDIO_STATE: StudioState = {
   activePreset: "melancholic_slow_rock",
@@ -31,6 +38,7 @@ export const DEFAULT_STUDIO_STATE: StudioState = {
   mirrorBars: true,
   particleDensity: 75,
   particleSpeed: 0.45,
+  particleUseThemeColor: false,
   radialRadius: 1.0,
 
   bgPreset: "dusk_gradient",
@@ -79,6 +87,7 @@ export const DEFAULT_STUDIO_STATE: StudioState = {
   lyricVocalSensitivity: 1.25,
   lyricVocalGate: 0.08,
   lyricBackdropOpacity: 0.0,
+  lyricBackdropTheme: "dark",
   lyricShowNextLine: false,
 
   fftSize: 512,
@@ -916,6 +925,14 @@ export const PARTICLE_TYPES: Array<{
   { id: "fireflies", label: "Firefly Bokeh", subtitle: "Kunang-kunang bokeh melayang" },
   { id: "rain", label: "Cinematic Rain", subtitle: "Rintik hujan miring dramatis" },
   { id: "burst", label: "Radial Burst", subtitle: "Memancar keluar dari tengah" },
+  { id: "aurora_orbs", label: "Aurora Orbs", subtitle: "Bola cahaya besar mengambang" },
+  { id: "petals", label: "Falling Petals", subtitle: "Kelopak melayang berputar halus" },
+  { id: "bubbles", label: "Neon Bubbles", subtitle: "Gelembung kaca naik perlahan" },
+  { id: "confetti", label: "Stage Confetti", subtitle: "Konfeti pesta berjatuhan" },
+  { id: "lightning", label: "Electric Sparks", subtitle: "Percikan kilat reaktif bit" },
+  { id: "musical_notes", label: "Musical Notes", subtitle: "Notasi musik melayang indah" },
+  { id: "matrix", label: "Digital Rain", subtitle: "Aliran garis neon futuristik" },
+  { id: "nebula_sparks", label: "Nebula Dust", subtitle: "Kilau debu galaksi spiral" },
 ];
 
 export const LYRIC_ANIMATIONS: Array<{
@@ -927,9 +944,17 @@ export const LYRIC_ANIMATIONS: Array<{
   { id: "glow", label: "Soft Glow", desc: "Pendaran hangat halus" },
   { id: "fade", label: "Fade In", desc: "Muncul lembut perlahan" },
   { id: "slide", label: "Slide Up", desc: "Geser naik sinematik" },
+  { id: "slide_down", label: "Slide Down", desc: "Turun halus dari atas" },
+  { id: "slide_left", label: "Slide Side", desc: "Meluncur horizontal elegan" },
   { id: "typewriter", label: "Typewriter", desc: "Muncul per karakter" },
   { id: "blur_reveal", label: "Blur Reveal", desc: "Fokus dari kabur ke tajam" },
-  { id: "scale_pop", label: "Scale Pulse", desc: "Membesar halus mengikuti ketukan" },
+  { id: "scale_pop", label: "Scale Pulse", desc: "Membesar halus ikuti ketukan" },
+  { id: "zoom_out", label: "Zoom In-Out", desc: "Mengecil tajam dari besar" },
+  { id: "wave_bounce", label: "Wave Bounce", desc: "Melompat elastis tiap kata" },
+  { id: "flip_in", label: "3D Flip", desc: "Terbuka vertikal bergaya kartu" },
+  { id: "neon_flicker", label: "Neon Flicker", desc: "Kilatan neon panggung retro" },
+  { id: "glitch", label: "RGB Glitch", desc: "Pergeseran warna siber" },
+  { id: "split_reveal", label: "Center Split", desc: "Terbuka simetris dari tengah" },
 ];
 
 export interface BgPresetDefinition {
@@ -946,7 +971,7 @@ export interface BgPresetDefinition {
 }
 
 export const BG_PRESETS: BgPresetDefinition[] = [
-  // 7 Cinematic Photographic Backdrops
+  // 10 Cinematic Photographic Backdrops
   {
     id: "dusk_horizon",
     name: "Danau Senja",
@@ -995,6 +1020,27 @@ export const BG_PRESETS: BgPresetDefinition[] = [
     kind: "photo",
     previewStyle: "linear-gradient(180deg, #0f172a, #020617)",
     imageUrl: MOONLIT_OCEAN_BG_URL,
+  },
+  {
+    id: "neon_city",
+    name: "Kota Neon Hujan",
+    kind: "photo",
+    previewStyle: "linear-gradient(135deg, #083344, #4c1d95)",
+    imageUrl: NEON_CITY_BG_URL,
+  },
+  {
+    id: "desert_sunset",
+    name: "Gurun Senja",
+    kind: "photo",
+    previewStyle: "linear-gradient(180deg, #0f172a, #b45309)",
+    imageUrl: DESERT_SUNSET_BG_URL,
+  },
+  {
+    id: "concert_crowd",
+    name: "Konser Arena",
+    kind: "photo",
+    previewStyle: "linear-gradient(135deg, #0284c7, #ca8a04)",
+    imageUrl: CONCERT_CROWD_BG_URL,
   },
 
   // 11 Bespoke Atmospheric Gradient Presets
@@ -1131,13 +1177,26 @@ export const FONT_OPTIONS: Array<{
   { id: "cormorant", label: "Cormorant Garamond (Editorial)", canvasFamily: '"Cormorant Garamond", Georgia, serif' },
   { id: "fraunces", label: "Fraunces (Vintage Soft Serif)", canvasFamily: '"Fraunces", Georgia, serif' },
   { id: "lora", label: "Lora (Puitis Klasik)", canvasFamily: '"Lora", Georgia, serif' },
+  { id: "merriweather", label: "Merriweather (Serif Tegas)", canvasFamily: '"Merriweather", Georgia, serif' },
   { id: "sans", label: "Plus Jakarta Sans (Modern)", canvasFamily: '"Plus Jakarta Sans", ui-sans-serif, sans-serif' },
   { id: "montserrat", label: "Montserrat (Geometris)", canvasFamily: '"Montserrat", ui-sans-serif, sans-serif' },
+  { id: "poppins", label: "Poppins (Bersih Pop)", canvasFamily: '"Poppins", ui-sans-serif, sans-serif' },
+  { id: "raleway", label: "Raleway (Elegan Tipis)", canvasFamily: '"Raleway", ui-sans-serif, sans-serif' },
+  { id: "inter", label: "Inter (Minimalis Tajam)", canvasFamily: '"Inter", ui-sans-serif, sans-serif' },
+  { id: "space_grotesk", label: "Space Grotesk (Futuristik)", canvasFamily: '"Space Grotesk", ui-sans-serif, sans-serif' },
+  { id: "syne", label: "Syne (Artistik Modern)", canvasFamily: '"Syne", ui-sans-serif, sans-serif' },
   { id: "handwritten", label: "Caveat (Handwritten)", canvasFamily: '"Caveat", cursive' },
   { id: "dancing", label: "Dancing Script (Kaligrafi)", canvasFamily: '"Dancing Script", cursive' },
+  { id: "satisfy", label: "Satisfy (Tanda Tangan)", canvasFamily: '"Satisfy", cursive' },
+  { id: "great_vibes", label: "Great Vibes (Klasik Mewah)", canvasFamily: '"Great Vibes", cursive' },
+  { id: "pacifico", label: "Pacifico (Retro Santai)", canvasFamily: '"Pacifico", cursive' },
+  { id: "permanent_marker", label: "Permanent Marker (Street)", canvasFamily: '"Permanent Marker", cursive' },
   { id: "display", label: "Oswald (Bold Display)", canvasFamily: '"Oswald", sans-serif' },
   { id: "bebas", label: "Bebas Neue (Poster Tinggi)", canvasFamily: '"Bebas Neue", sans-serif' },
   { id: "abril", label: "Abril Fatface (Dramatis)", canvasFamily: '"Abril Fatface", Georgia, serif' },
+  { id: "bungee", label: "Bungee (Blok Tebal)", canvasFamily: '"Bungee", sans-serif' },
+  { id: "righteous", label: "Righteous (Retro Neon)", canvasFamily: '"Righteous", sans-serif' },
+  { id: "jetbrains_mono", label: "JetBrains Mono (Digital)", canvasFamily: '"JetBrains Mono", monospace' },
 ];
 
 export const FFT_SIZES = [64, 128, 256, 512, 1024, 2048] as const;

@@ -5,8 +5,10 @@ import {
   computeBgBeatTransform,
   computeCoverRect,
   computeLogoBeatTransform,
+  ensureReadableTextColor,
   estimateExportSizeMb,
   extractBandEnergy,
+  getColorLuminance,
   getExportAudioBitrate,
   getExportBitrate,
   getExportDimensions,
@@ -109,3 +111,13 @@ test("computeLogoBeatTransform applies bounce, swing polarity, spin_kick, and id
   const spin = computeLogoBeatTransform("spin_kick", 1, 0.4, 1, 0.03, 1.0, 1);
   assert.equal(spin.rotationRad > 0.2, true);
 });
+
+test("getColorLuminance and ensureReadableTextColor preserve contrast on light and dark video", () => {
+  assert.equal(getColorLuminance("#ffffff") > 0.99, true);
+  assert.equal(getColorLuminance("#000000") < 0.01, true);
+  assert.equal(ensureReadableTextColor("#f8fafc", true), "#0f172a");
+  assert.equal(ensureReadableTextColor("#0f172a", false), "#f8fafc");
+  assert.equal(ensureReadableTextColor("#d97706", true), "#d97706");
+  assert.equal(ensureReadableTextColor("#d97706", false), "#d97706");
+});
+

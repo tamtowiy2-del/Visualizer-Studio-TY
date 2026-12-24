@@ -23,7 +23,15 @@ export type ParticleType =
   | "stars"
   | "fireflies"
   | "rain"
-  | "burst";
+  | "burst"
+  | "aurora_orbs"
+  | "petals"
+  | "bubbles"
+  | "confetti"
+  | "lightning"
+  | "musical_notes"
+  | "matrix"
+  | "nebula_sparks";
 
 export type ColorMode = "solid" | "gradient2" | "gradient3" | "rainbow";
 
@@ -35,6 +43,9 @@ export type BgPresetId =
   | "cosmic_nebula"
   | "forest_mist"
   | "moonlit_ocean"
+  | "neon_city"
+  | "desert_sunset"
+  | "concert_crowd"
   | "dusk_gradient"
   | "midnight_aurora"
   | "obsidian_minimal"
@@ -55,13 +66,26 @@ export type FontOption =
   | "cormorant"
   | "fraunces"
   | "lora"
+  | "merriweather"
   | "sans"
   | "montserrat"
+  | "poppins"
+  | "raleway"
+  | "inter"
+  | "space_grotesk"
+  | "syne"
   | "handwritten"
   | "dancing"
+  | "satisfy"
+  | "great_vibes"
+  | "pacifico"
+  | "permanent_marker"
   | "display"
   | "bebas"
-  | "abril";
+  | "abril"
+  | "bungee"
+  | "righteous"
+  | "jetbrains_mono";
 
 export type LogoShape = "circle" | "square" | "original";
 
@@ -70,11 +94,19 @@ export type LogoPlacement = "center" | "top-left" | "top-right" | "bottom-right"
 export type LyricAnimation =
   | "fade"
   | "slide"
+  | "slide_down"
+  | "slide_left"
   | "glow"
   | "karaoke"
   | "typewriter"
   | "blur_reveal"
-  | "scale_pop";
+  | "scale_pop"
+  | "zoom_out"
+  | "wave_bounce"
+  | "flip_in"
+  | "neon_flicker"
+  | "glitch"
+  | "split_reveal";
 
 export type LyricWordMode = "highlight" | "reveal" | "bounce";
 
@@ -155,6 +187,7 @@ export interface StudioState {
   mirrorBars: boolean;
   particleDensity: number; // 20..220
   particleSpeed: number; // 0.2..2.5
+  particleUseThemeColor: boolean; // sync particle color with studio theme accent
   radialRadius: number; // 0.6..1.35
 
   // Background
@@ -199,7 +232,7 @@ export interface StudioState {
   lyricAnimation: LyricAnimation;
   lyricFont: FontOption;
   lyricItalic: boolean;
-  lyricSize: number; // 18..58 (normalized to 1080p height)
+  lyricSize: number; // 18..75 (normalized to 1080p height)
   lyricColor: string;
   karaokeHighlightColor: string;
   lyricHideBeforeVoice: boolean; // strict: hide lyrics before timestamp / voice arrival
@@ -207,7 +240,8 @@ export interface StudioState {
   lyricWordMode: LyricWordMode; // highlight | reveal | bounce
   lyricVocalSensitivity: number; // 0.2..2.5 (vocal band reactivity)
   lyricVocalGate: number; // 0..0.45 (minimum vocal energy to trigger/brighten word)
-  lyricBackdropOpacity: number; // 0..0.85 (optional subtle dark plate behind lyrics)
+  lyricBackdropOpacity: number; // 0..0.85 (optional subtle plate behind lyrics)
+  lyricBackdropTheme: "dark" | "light"; // dark or light plate behind lyrics
   lyricShowNextLine: boolean; // optional dimmed preview of next line (off by default)
 
   // Analyser & Reactivity

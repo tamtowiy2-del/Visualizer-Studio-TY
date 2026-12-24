@@ -1,6 +1,6 @@
 import { useRef } from "react";
 import { Image as ImageIcon, Share2, Trash2, Type, Upload, UserCheck } from "lucide-react";
-import { FONT_OPTIONS } from "../../constants/presets";
+import { DEFAULT_LOGO_URL, FONT_OPTIONS } from "../../constants/presets";
 import type {
   FontOption,
   LogoPlacement,
@@ -267,7 +267,12 @@ export function TextLogoTab({
         bodyClassName="space-y-3.5"
       >
         <label className="block space-y-1">
-          <span className="text-[11px] text-zinc-400">Gaya Font</span>
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] text-zinc-400">Gaya Font</span>
+            <span className="rounded bg-zinc-800 px-1.5 py-0.5 font-mono-num text-[10px] text-amber-300">
+              {FONT_OPTIONS.length}
+            </span>
+          </div>
           <select
             value={state.titleFont}
             onChange={(e) => onUpdate({ titleFont: e.target.value as FontOption })}
@@ -351,17 +356,36 @@ export function TextLogoTab({
           <span>{logoName ? "Ganti Logo (.PNG)" : "Upload Logo Transparan (.PNG)"}</span>
         </button>
 
-        {logoName && (
+        {logoName ? (
           <div className="flex items-center justify-between gap-2 rounded-md border border-zinc-800 bg-zinc-950/70 px-2.5 py-1.5 text-[11px] text-zinc-300">
             <span className="truncate">{logoName}</span>
             <button
               type="button"
-              aria-label="Hapus logo"
+              aria-label="Hapus logo kustom"
+              title="Kembali ke logo default TY"
               onClick={onClearLogo}
               className="text-zinc-500 transition-colors hover:text-red-400"
             >
               <Trash2 className="h-3.5 w-3.5" />
             </button>
+          </div>
+        ) : (
+          <div className="flex items-center gap-2.5 rounded-md border border-zinc-800/90 bg-zinc-950/70 px-2.5 py-2">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-amber-500/35 bg-white">
+              <img
+                src={DEFAULT_LOGO_URL}
+                alt="Logo Default TY"
+                className="h-full w-full object-contain p-0.5"
+              />
+            </div>
+            <div className="min-w-0">
+              <div className="truncate text-[11px] font-medium text-zinc-200">
+                Logo Default: Monogram TY
+              </div>
+              <div className="text-[10px] text-zinc-500">
+                Unggah logo sendiri kapan saja untuk mengganti
+              </div>
+            </div>
           </div>
         )}
 

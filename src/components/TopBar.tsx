@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import {
+  BookOpen,
   Check,
   Clock,
   Download,
@@ -10,10 +11,13 @@ import {
   Maximize2,
   Minimize2,
   Music2,
+  Play,
   Plus,
   Save,
   Trash2,
+  Volume2,
 } from "lucide-react";
+import { DEFAULT_LOGO_URL } from "../constants/presets";
 import type { AspectRatio, ThemeAccentId, ThemeMode } from "../types/studio";
 import { formatStorageBytes, type SavedLibraryProject } from "../utils/studioStorage";
 import { PWAInstallButton } from "./PWAInstallButton";
@@ -27,9 +31,13 @@ interface TopBarProps {
   saveStatus: "idle" | "saving" | "saved" | "error";
   lastSavedAt: number | null;
   savedProjects: SavedLibraryProject[];
+  openingSoundName: string | null;
   onAspectRatioChange: (ratio: AspectRatio) => void;
   onImportAudio: (file: File) => void;
   onImportLyrics: (file: File) => void;
+  onImportOpeningSound: (file: File) => void;
+  onClearOpeningSound: () => void;
+  onReplayOpening: () => void;
   onSaveProject: () => void;
   onLoadProject: (file: File) => void;
   onSaveNamedProject: (name: string) => Promise<void>;
@@ -39,6 +47,7 @@ interface TopBarProps {
   onThemeModeChange: (mode: ThemeMode) => void;
   onThemeAccentChange: (accent: ThemeAccentId) => void;
   onToggleFullscreen: () => void;
+  onOpenGuide: () => void;
   onOpenExport: () => void;
 }
 
@@ -56,9 +65,13 @@ export function TopBar({
   saveStatus,
   lastSavedAt,
   savedProjects,
+  openingSoundName,
   onAspectRatioChange,
   onImportAudio,
   onImportLyrics,
+  onImportOpeningSound,
+  onClearOpeningSound,
+  onReplayOpening,
   onSaveProject,
   onLoadProject,
   onSaveNamedProject,
@@ -68,11 +81,13 @@ export function TopBar({
   onThemeModeChange,
   onThemeAccentChange,
   onToggleFullscreen,
+  onOpenGuide,
   onOpenExport,
 }: TopBarProps) {
   const audioInputRef = useRef<HTMLInputElement>(null);
   const lyricsInputRef = useRef<HTMLInputElement>(null);
   const projectInputRef = useRef<HTMLInputElement>(null);
+  const openingSoundInputRef = useRef<HTMLInputElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
 
   const [libraryOpen, setLibraryOpen] = useState(false);
@@ -102,14 +117,15 @@ export function TopBar({
   };
 
   return (
-    <header className="studio-topbar flex flex-wrap items-center justify-between gap-2.5 border-b border-zinc-800/80 bg-[#0d0d11] px-3 py-2.5 sm:px-4 lg:flex-nowrap lg:gap-3 lg:px-5">
+    <header className="studio-topbar sticky top-0 z-40 flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-zinc-800/80 bg-[#0d0d11] px-2.5 py-2 sm:px-4 sm:py-2.5 lg:flex-nowrap lg:gap-3 lg:px-5">
       {/* Brand Wordmark */}
-      <div className="flex items-center gap-2.5 shrink-0">
-        <div
-          aria-hidden="true"
-          className="flex h-7 w-7 items-center justify-center rounded-md border border-amber-500/40 bg-amber-500/10 text-amber-400"
-        >
-          <span className="font-display-serif text-xs font-semibold tracking-wider">TY</span>
+      <div className="flex items-center gap-2 shrink-0">
+        <div className="flex h-8 w-8 items-center justify-center overflow-hidden rounded-lg border border-amber-500/40 bg-white shadow-sm">
+          <img
+            src={DEFAULT_LOGO_URL}
+            alt="TY"
+            className="h-full w-full object-contain p-0.5"
+          />
         </div>
         <div className="flex items-center gap-2">
           <h1 className="whitespace-nowrap text-sm font-semibold tracking-wide text-zinc-100 sm:text-base">
@@ -145,7 +161,7 @@ export function TopBar({
       </div>
 
       {/* Studio Media Controls & Aspect Ratio */}
-      <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
+      <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
         <input
           ref={audioInputRef}
           type="file"
@@ -300,6 +316,64 @@ export function TopBar({
                 )}
               </div>
 
+              {/* Custom Opening Sound (5s Intro) */}
+              <div className="mb-2.5 rounded-lg border border-zinc-800/90 bg-zinc-950/60 p-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 text-[11px] font-semibold text-zinc-200">
+                      <Volume2 className="h-3.5 w-3.5 text-amber-400" />
+                      <span>Suara Opening (5 dtk)</span>
+                    </div>
+                    <p className="mt-0.5 truncate text-[10px] text-zinc-500">
+                      {openingSoundName ?? "Default: Guitar Jingle Hard Rock"}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    title="Putar ulang animasi opening 5 detik"
+                    onClick={() => {
+                      setLibraryOpen(false);
+                      onReplayOpening();
+                    }}
+                    className="inline-flex h-6.5 shrink-0 items-center gap-1 rounded border border-amber-500/40 bg-amber-500/10 px-2 text-[10px] font-medium text-amber-300 hover:bg-amber-500/20"
+                  >
+                    <Play className="h-2.5 w-2.5 fill-current" />
+                    <span>Uji</span>
+                  </button>
+                </div>
+                <input
+                  ref={openingSoundInputRef}
+                  type="file"
+                  accept="audio/*,.mp3,.wav,.m4a,.ogg,.flac,.webm"
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (file) onImportOpeningSound(file);
+                    e.target.value = "";
+                  }}
+                />
+                <div className="mt-2 flex gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => openingSoundInputRef.current?.click()}
+                    className="inline-flex h-7 flex-1 items-center justify-center gap-1 rounded border border-zinc-700 bg-zinc-900 px-2 text-[10px] font-medium text-zinc-200 hover:bg-zinc-800"
+                  >
+                    <Music2 className="h-3 w-3 text-amber-400" />
+                    <span>{openingSoundName ? "Ganti Musik Opening" : "Upload Musik Opening"}</span>
+                  </button>
+                  {openingSoundName && (
+                    <button
+                      type="button"
+                      title="Kembalikan ke suara opening bawaan"
+                      onClick={onClearOpeningSound}
+                      className="inline-flex h-7 items-center justify-center rounded border border-zinc-700 bg-zinc-900 px-2 text-[10px] text-zinc-400 hover:bg-zinc-800 hover:text-red-400"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                    </button>
+                  )}
+                </div>
+              </div>
+
               {/* JSON export/import & clear browser storage */}
               <div className="grid grid-cols-2 gap-1.5 border-t border-zinc-800/80 pt-2.5">
                 <button
@@ -376,6 +450,19 @@ export function TopBar({
 
         {/* In-App PWA Install Action (Chrome/Android/Desktop & iOS Safari) */}
         <PWAInstallButton />
+
+        {/* Guide Modal Button */}
+        <button
+          type="button"
+          title="Panduan Penggunaan & Fungsi"
+          aria-label="Buka panduan penggunaan"
+          data-testid="open-guide-btn"
+          onClick={onOpenGuide}
+          className="inline-flex h-8.5 items-center gap-1.5 whitespace-nowrap rounded-md border border-zinc-800 bg-zinc-900 px-2.5 text-xs font-medium text-zinc-300 transition-colors hover:border-zinc-600 hover:text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+        >
+          <BookOpen className="h-3.5 w-3.5 text-amber-400" />
+          <span className="hidden md:inline">Panduan</span>
+        </button>
 
         {/* Fullscreen Toggle */}
         <button

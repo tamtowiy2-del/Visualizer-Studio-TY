@@ -1,6 +1,6 @@
 import type { StudioState } from "../types/studio";
 
-export type MediaSlotKey = "audio" | "bgImage" | "bgVideo" | "logo";
+export type MediaSlotKey = "audio" | "bgImage" | "bgVideo" | "logo" | "openingSound";
 
 export interface StoredMediaMeta {
   name: string;
@@ -61,7 +61,11 @@ const mediaKey = (slot: MediaSlotKey) => `media:${slot}`;
 let dbPromise: Promise<IDBDatabase> | null = null;
 
 function isIndexedDbAvailable(): boolean {
-  return typeof window !== "undefined" && typeof window.indexedDB !== "undefined";
+  try {
+    return typeof window !== "undefined" && typeof window.indexedDB !== "undefined";
+  } catch {
+    return false;
+  }
 }
 
 function openDb(): Promise<IDBDatabase> {

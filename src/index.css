@@ -132,15 +132,32 @@ html[data-theme="light"] .studio-canvas-stage {
   background-color: #e6e7ec !important;
 }
 html[data-theme="light"] .studio-canvas-frame {
-  background-color: #09090b !important;
-  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.18) !important;
+  background-color: #f8fafc !important;
+  border-color: #d4d4d8 !important;
+  box-shadow: 0 20px 50px rgba(15, 23, 42, 0.12) !important;
 }
-html[data-theme="light"] .studio-canvas-overlay,
-html[data-theme="light"] .studio-canvas-overlay * {
-  color: #f4f4f5 !important;
+html[data-theme="light"] .studio-empty-hint {
+  background-color: rgba(255, 255, 255, 0.88) !important;
+  border-color: rgba(24, 24, 27, 0.12) !important;
+  box-shadow: 0 6px 20px rgba(15, 23, 42, 0.08) !important;
 }
-html[data-theme="light"] .studio-canvas-overlay .text-zinc-400 {
-  color: #d4d4d8 !important;
+html[data-theme="light"] .studio-empty-title {
+  color: #18181b !important;
+}
+html[data-theme="light"] .studio-empty-sub {
+  color: #52525b !important;
+}
+html[data-theme="light"] .studio-empty-icon {
+  color: var(--studio-accent) !important;
+}
+html[data-theme="light"] .studio-drag-overlay {
+  background-color: rgba(248, 250, 252, 0.9) !important;
+}
+html[data-theme="light"] .studio-drag-overlay .text-zinc-100 {
+  color: #18181b !important;
+}
+html[data-theme="light"] .studio-drag-overlay .text-zinc-400 {
+  color: #52525b !important;
 }
 html[data-theme="light"] .bg-emerald-500\/10 .text-emerald-200 {
   color: #065f46 !important;
@@ -246,6 +263,121 @@ html[data-theme="light"] .studio-scroll::-webkit-scrollbar-thumb {
   background: #3f3f46;
 }
 
+/* Opening Splash Screen Animations */
+@keyframes openingPulseRing {
+  0%, 100% {
+    transform: scale(0.95);
+    opacity: 0.45;
+  }
+  50% {
+    transform: scale(1.16);
+    opacity: 0.1;
+  }
+}
+
+@keyframes openingShimmer {
+  0% {
+    transform: translateX(-140%) skewX(-20deg);
+  }
+  65%, 100% {
+    transform: translateX(180%) skewX(-20deg);
+  }
+}
+
+@keyframes openingEqBounce {
+  0%, 100% {
+    transform: scaleY(0.32);
+    opacity: 0.65;
+  }
+  50% {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+@keyframes openingProgress {
+  from {
+    width: 0%;
+  }
+  to {
+    width: 100%;
+  }
+}
+
+@keyframes openingSlowSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.opening-pulse-ring {
+  animation: openingPulseRing 1.9s ease-in-out infinite;
+}
+
+.opening-ring-outer {
+  border-style: dashed;
+  animation: openingSlowSpin 22s linear infinite;
+}
+
+@keyframes openingPopFast {
+  0% {
+    opacity: 0;
+    transform: scale(0.32) translateY(22px);
+  }
+  62% {
+    opacity: 1;
+    transform: scale(1.08) translateY(-3px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes openingTitlePop {
+  0% {
+    opacity: 0;
+    transform: scale(0.72) translateY(18px);
+  }
+  68% {
+    opacity: 1;
+    transform: scale(1.04) translateY(-2px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.opening-pop-fast {
+  animation: openingPopFast 0.42s cubic-bezier(0.16, 1.32, 0.3, 1) forwards;
+}
+
+.opening-title-pop {
+  opacity: 0;
+  animation: openingTitlePop 0.44s cubic-bezier(0.16, 1.24, 0.3, 1) 0.14s forwards;
+}
+
+.opening-shimmer {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.56) 50%,
+    transparent 100%
+  );
+  animation: openingShimmer 1.35s ease-in-out 0.15s infinite;
+}
+
+/* Ensure light-theme GuideModal adapts smoothly */
+html[data-theme="light"] [data-testid="guide-modal"] > div {
+  background-color: #ffffff !important;
+  color: #18181b !important;
+  border-color: #d4d4d8 !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -254,3 +386,4 @@ html[data-theme="light"] .studio-scroll::-webkit-scrollbar-thumb {
     transition-duration: 0.01ms !important;
   }
 }
+

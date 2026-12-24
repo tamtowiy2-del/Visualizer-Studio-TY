@@ -1,4 +1,5 @@
 import { Maximize2 } from "lucide-react";
+import { DEFAULT_LOGO_URL } from "../constants/presets";
 
 interface FullscreenGateProps {
   onEnterFullscreen: () => void;
@@ -19,8 +20,12 @@ export function FullscreenGate({
       className="fixed inset-0 z-[100] flex flex-col items-center justify-center bg-[#09090b]/96 px-6 text-center backdrop-blur-md"
     >
       <div className="flex max-w-md flex-col items-center gap-5 rounded-2xl border border-amber-500/30 bg-[#101014] p-8 shadow-2xl shadow-black/80">
-        <div className="flex h-14 w-14 items-center justify-center rounded-xl border border-amber-500/40 bg-amber-500/12 text-amber-400">
-          <Maximize2 className="h-7 w-7" />
+        <div className="flex h-16 w-16 items-center justify-center overflow-hidden rounded-2xl border border-amber-500/40 bg-white shadow-lg">
+          <img
+            src={DEFAULT_LOGO_URL}
+            alt="TY Visualizer Studio"
+            className="h-full w-full object-contain p-1.5"
+          />
         </div>
 
         <div className="space-y-2">

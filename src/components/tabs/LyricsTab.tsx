@@ -344,15 +344,42 @@ export function LyricsTab({
           </div>
         )}
 
-        <SliderField
-          label="Latar Gelap Lirik"
-          valueLabel={`${Math.round(state.lyricBackdropOpacity * 100)}%`}
-          min={0}
-          max={0.85}
-          step={0.05}
-          value={state.lyricBackdropOpacity}
-          onChange={(v) => onUpdate({ lyricBackdropOpacity: v })}
-        />
+        <div className="space-y-2">
+          <div className="flex items-center justify-between text-[11px] text-zinc-400">
+            <span>Tema Latar Lirik</span>
+            <div className="grid grid-cols-2 gap-1 rounded-md border border-zinc-800 bg-zinc-950 p-0.5">
+              {(["dark", "light"] as const).map((theme) => {
+                const active = (state.lyricBackdropTheme ?? "dark") === theme;
+                return (
+                  <button
+                    key={theme}
+                    type="button"
+                    aria-pressed={active}
+                    data-testid={`lyric-backdrop-${theme}`}
+                    onClick={() => onUpdate({ lyricBackdropTheme: theme })}
+                    className={`rounded px-2.5 py-1 text-[10px] font-medium transition-colors ${
+                      active
+                        ? "bg-zinc-800 text-amber-200"
+                        : "text-zinc-400 hover:text-zinc-200"
+                    }`}
+                  >
+                    {theme === "dark" ? "Gelap" : "Terang"}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <SliderField
+            label={`Opasitas Latar ${state.lyricBackdropTheme === "light" ? "Terang" : "Gelap"} Lirik`}
+            valueLabel={`${Math.round(state.lyricBackdropOpacity * 100)}%`}
+            min={0}
+            max={0.85}
+            step={0.05}
+            value={state.lyricBackdropOpacity}
+            onChange={(v) => onUpdate({ lyricBackdropOpacity: v })}
+          />
+        </div>
 
         <label className="flex items-center justify-between gap-2 text-xs text-zinc-300">
           <span>Pratinjau Baris Berikutnya</span>
@@ -698,8 +725,13 @@ export function LyricsTab({
         </div>
 
         <div>
-          <span className="mb-1.5 block text-[11px] text-zinc-400">Animasi Transisi</span>
-          <div className="grid grid-cols-2 gap-1.5">
+          <div className="mb-1.5 flex items-center justify-between">
+            <span className="text-[11px] text-zinc-400">Animasi Transisi</span>
+            <span className="rounded bg-zinc-800 px-1.5 py-0.5 font-mono-num text-[10px] text-amber-300">
+              {LYRIC_ANIMATIONS.length}
+            </span>
+          </div>
+          <div className="grid max-h-56 grid-cols-2 gap-1.5 overflow-y-auto pr-1">
             {LYRIC_ANIMATIONS.map((a) => {
               const active = state.lyricAnimation === a.id;
               return (
@@ -745,7 +777,12 @@ export function LyricsTab({
         )}
 
         <label className="block space-y-1">
-          <span className="text-[11px] text-zinc-400">Font Lirik</span>
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] text-zinc-400">Font Lirik</span>
+            <span className="rounded bg-zinc-800 px-1.5 py-0.5 font-mono-num text-[10px] text-amber-300">
+              {FONT_OPTIONS.length}
+            </span>
+          </div>
           <select
             value={state.lyricFont}
             onChange={(e) => onUpdate({ lyricFont: e.target.value as FontOption })}
@@ -781,7 +818,7 @@ export function LyricsTab({
           label="Ukuran Huruf Lirik"
           valueLabel={`${state.lyricSize} px`}
           min={18}
-          max={54}
+          max={75}
           step={1}
           value={state.lyricSize}
           onChange={(v) => onUpdate({ lyricSize: v })}

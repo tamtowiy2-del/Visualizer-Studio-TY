@@ -1,4 +1,5 @@
 import { BG_PRESETS, FONT_OPTIONS } from "../constants/presets";
+import { THEME_ACCENTS } from "../constants/themes";
 import type { FontOption, LyricLine, ParticleType, StudioState } from "../types/studio";
 import {
   computeWordSchedule,
@@ -13,6 +14,7 @@ import {
   computeBgBeatTransform,
   computeCoverRect,
   computeLogoBeatTransform,
+  ensureReadableTextColor,
   extractBandEnergy,
   rgbaString,
   samplePaletteColor,
@@ -76,6 +78,9 @@ export class VisualizerRenderer {
   private beatPolarity = 1;
   private lastBeatElapsed = -1;
   private lastSnareElapsed = -1;
+  private lastBgBeatMode = "";
+  private lastLogoBeatMode = "";
+  private previewImpulse = 0;
   private shockwaves: Array<{ radius: number; alpha: number; color: string; width: number }> = [];
   private activeBgBeat: BeatMotionTransform = {
     scale: 1,
@@ -203,15 +208,41 @@ export class VisualizerRenderer {
 
     // Real-time adaptive dual-band kick + snare onset detector scaled by beatSensitivity
     const beatSens = Math.max(0.5, Math.min(2.5, state.beatSensitivity ?? 1.15));
-    const rawSubBass = extractBandEnergy(freqData, 0, 0.08, state.bassSensitivity * (0.75 + beatSens * 0.25));
-    const rawSnare = extractBandEnergy(freqData, 0.14, 0.36, 1.0 * (0.7 + beatSens * 0.3));
-    if (isPlaying && rawSubBass > 0.01) {
-      this.bassAvg = this.bassAvg === 0 ? rawSubBass * 0.72 : this.bassAvg * 0.89 + rawSubBass * 0.11;
-      const thresholdFactor = Math.max(1.06, 1.24 - beatSens * 0.08);
-      const threshold = Math.max(0.16, this.bassAvg * thresholdFactor + 0.025 / beatSens);
+    const rawSubBass = extractBandEnergy(freqData, 0, 0.068, state.bassSensitivity * (0.85 + beatSens * 0.35));
+    const rawPunchBass = extractBandEnergy(freqData, 0.02, 0.14, state.bassSensitivity * (0.75 + beatSens * 0.25));
+    const rawKickCombined = Math.max(rawSubBass, rawPunchBass * 0.92);
+    const rawSnare = extractBandEnergy(freqData, 0.14, 0.36, 1.0 * (0.75 + beatSens * 0.32));
+
+    const effectiveBgBeatMode = state.bassPulseBackground
+      ? (state.bgBeatMotion || "pulse")
+      : "none";
+    const effectiveLogoBeatMode = state.bassPulseLogo
+      ? (state.logoBeatMotion || "pulse")
+      : "none";
+
+    // Trigger an immediate visual preview kick whenever user switches motion modes
+    if (effectiveBgBeatMode !== this.lastBgBeatMode) {
+      if (this.lastBgBeatMode !== "" && effectiveBgBeatMode !== "none") {
+        this.previewImpulse = 0.95;
+        this.beatPolarity = -this.beatPolarity;
+      }
+      this.lastBgBeatMode = effectiveBgBeatMode;
+    }
+    if (effectiveLogoBeatMode !== this.lastLogoBeatMode) {
+      if (this.lastLogoBeatMode !== "" && effectiveLogoBeatMode !== "none") {
+        this.previewImpulse = 0.95;
+        this.beatPolarity = -this.beatPolarity;
+      }
+      this.lastLogoBeatMode = effectiveLogoBeatMode;
+    }
+
+    if (isPlaying && rawKickCombined > 0.01) {
+      this.bassAvg = this.bassAvg === 0 ? rawKickCombined * 0.68 : this.bassAvg * 0.85 + rawKickCombined * 0.15;
+      const thresholdFactor = Math.max(1.03, 1.18 - beatSens * 0.075);
+      const threshold = Math.max(0.11, this.bassAvg * thresholdFactor + 0.015 / beatSens);
       const sinceLast = elapsedSec - this.lastBeatElapsed;
-      if (rawSubBass > threshold && sinceLast >= 0.15) {
-        const hitStrength = Math.min(1, (0.52 + (rawSubBass - this.bassAvg) * 2.4) * (0.7 + beatSens * 0.28));
+      if (rawKickCombined > threshold && sinceLast >= 0.14) {
+        const hitStrength = Math.min(1, (0.58 + (rawKickCombined - this.bassAvg) * 2.8) * (0.75 + beatSens * 0.28));
         this.beatImpulse = Math.max(this.beatImpulse, hitStrength);
         this.beatPolarity = -this.beatPolarity;
         this.lastBeatElapsed = elapsedSec;
@@ -227,40 +258,48 @@ export class VisualizerRenderer {
       }
 
       // Secondary snare/clap onset for crisper micro-reaction
-      this.snareAvg = this.snareAvg === 0 ? rawSnare * 0.72 : this.snareAvg * 0.9 + rawSnare * 0.1;
-      const snareThresh = Math.max(0.18, this.snareAvg * (1.28 - beatSens * 0.07) + 0.03);
+      this.snareAvg = this.snareAvg === 0 ? rawSnare * 0.72 : this.snareAvg * 0.88 + rawSnare * 0.12;
+      const snareThresh = Math.max(0.14, this.snareAvg * (1.22 - beatSens * 0.07) + 0.02);
       if (rawSnare > snareThresh && elapsedSec - this.lastSnareElapsed >= 0.12) {
-        this.snareImpulse = Math.max(this.snareImpulse, Math.min(1, 0.4 + (rawSnare - this.snareAvg) * 2.0));
+        this.snareImpulse = Math.max(this.snareImpulse, Math.min(1, 0.45 + (rawSnare - this.snareAvg) * 2.2));
         this.lastSnareElapsed = elapsedSec;
       }
     } else if (!isPlaying) {
       this.bassAvg *= 0.92;
       this.snareAvg *= 0.92;
     }
-    this.beatImpulse *= Math.exp(-dt * 9.2);
+
+    this.beatImpulse *= Math.exp(-dt * 7.8);
     if (this.beatImpulse < 0.002) this.beatImpulse = 0;
-    this.snareImpulse *= Math.exp(-dt * 12.5);
+    this.previewImpulse *= Math.exp(-dt * 3.8);
+    if (this.previewImpulse < 0.002) this.previewImpulse = 0;
+    this.snareImpulse *= Math.exp(-dt * 11.5);
     if (this.snareImpulse < 0.002) this.snareImpulse = 0;
+
+    // Gentle idle heartbeat while paused if motion is enabled so users can preview styles immediately
+    const combinedImpulse = Math.max(
+      this.beatImpulse,
+      this.previewImpulse,
+      !isPlaying && (effectiveBgBeatMode !== "none" || effectiveLogoBeatMode !== "none")
+        ? Math.pow(Math.max(0, Math.sin(elapsedSec * 3.0)), 14) * 0.42
+        : 0
+    );
 
     // Advance expanding shockwaves
     for (let i = this.shockwaves.length - 1; i >= 0; i--) {
       const sw = this.shockwaves[i];
-      sw.radius += dt * (1.35 + this.beatImpulse * 0.7);
+      sw.radius += dt * (1.35 + combinedImpulse * 0.7);
       sw.alpha *= Math.exp(-dt * 3.1);
       if (sw.alpha < 0.02 || sw.radius > 1.65) {
         this.shockwaves.splice(i, 1);
       }
     }
 
-    const effectiveBgBeatMode =
-      state.bgBeatMotion ?? (state.bassPulseBackground ? "pulse" : "none");
-    const effectiveLogoBeatMode =
-      state.logoBeatMotion ?? (state.bassPulseLogo ? "pulse" : "none");
-    const beatIntensity = (state.beatMotionIntensity ?? 1.0) * (0.7 + beatSens * 0.3);
+    const beatIntensity = (state.beatMotionIntensity ?? 1.0) * (0.72 + beatSens * 0.34);
 
     this.activeBgBeat = computeBgBeatTransform(
       effectiveBgBeatMode,
-      this.beatImpulse,
+      combinedImpulse,
       this.smoothBass,
       this.beatPolarity,
       state.bassPulseStrength,
@@ -271,7 +310,7 @@ export class VisualizerRenderer {
     );
     this.activeLogoBeat = computeLogoBeatTransform(
       effectiveLogoBeatMode,
-      this.beatImpulse,
+      combinedImpulse,
       this.smoothBass,
       this.beatPolarity,
       state.bassPulseStrength,
@@ -472,7 +511,8 @@ export class VisualizerRenderer {
     // 4b. Top-Left Social Media Account Badges (auto-shifts below top-left corner logo)
     drawSocialBadgesOnCanvas(ctx, width, height, state, {
       hasCornerLogo: Boolean(logoImageEl && state.logoPlacement === "top-left"),
-      beatEnergy: this.beatImpulse,
+      beatEnergy: combinedImpulse,
+      isLight: state.themeMode === "light",
     });
 
     // 5. Text Metadata
@@ -502,7 +542,7 @@ export class VisualizerRenderer {
       ctx.fillRect(0, 0, width, height);
     }
 
-    // 8. Vignette Overlay
+    // 8. Vignette Overlay (adapts to light/dark theme)
     if (state.vignette > 0.01) {
       const vigGrad = ctx.createRadialGradient(
         width / 2,
@@ -512,8 +552,13 @@ export class VisualizerRenderer {
         height / 2,
         Math.max(width, height) * 0.72
       );
-      vigGrad.addColorStop(0, "rgba(0, 0, 0, 0)");
-      vigGrad.addColorStop(1, `rgba(0, 0, 0, ${Math.min(0.92, state.vignette).toFixed(3)})`);
+      if (state.themeMode === "light") {
+        vigGrad.addColorStop(0, "rgba(255, 255, 255, 0)");
+        vigGrad.addColorStop(1, `rgba(203, 213, 225, ${Math.min(0.16, state.vignette * 0.18).toFixed(3)})`);
+      } else {
+        vigGrad.addColorStop(0, "rgba(0, 0, 0, 0)");
+        vigGrad.addColorStop(1, `rgba(0, 0, 0, ${Math.min(0.92, state.vignette).toFixed(3)})`);
+      }
       ctx.fillStyle = vigGrad;
       ctx.fillRect(0, 0, width, height);
     }
@@ -567,13 +612,21 @@ export class VisualizerRenderer {
     ctx.scale(finalBgScale, finalBgScale);
     ctx.translate(-width / 2, -height / 2);
 
+    const isLightVideo = state.themeMode === "light";
+
     if (state.bgPreset === "custom_video" && bgVideoEl && bgVideoEl.readyState >= 2) {
       const rect = computeCoverRect(bgVideoEl.videoWidth, bgVideoEl.videoHeight, width, height);
       ctx.drawImage(bgVideoEl, rect.sx, rect.sy, rect.sw, rect.sh, 0, 0, width, height);
-      const dimmerAlpha = Math.max(0, Math.min(0.85, 1 - state.bgBrightness / 100));
-      if (dimmerAlpha > 0) {
-        ctx.fillStyle = `rgba(0,0,0,${dimmerAlpha.toFixed(3)})`;
+      if (isLightVideo) {
+        const liftAlpha = Math.max(0.18, Math.min(0.65, 0.28 + (state.bgBrightness / 130) * 0.28));
+        ctx.fillStyle = `rgba(248, 250, 252, ${liftAlpha.toFixed(3)})`;
         ctx.fillRect(0, 0, width, height);
+      } else {
+        const dimmerAlpha = Math.max(0, Math.min(0.85, 1 - state.bgBrightness / 100));
+        if (dimmerAlpha > 0) {
+          ctx.fillStyle = `rgba(0,0,0,${dimmerAlpha.toFixed(3)})`;
+          ctx.fillRect(0, 0, width, height);
+        }
       }
       ctx.restore();
       this.drawBgBeatFlash(ctx, width, height, state);
@@ -585,7 +638,7 @@ export class VisualizerRenderer {
         ? bgImageEl
         : this.presetImageCache.get(state.bgPreset) ?? null;
     const imgLoaded = Boolean(activeImg && activeImg.complete && activeImg.naturalWidth > 0);
-    const cacheKey = `${state.bgPreset}|${state.bgBrightness}|${state.bgBlur}|${state.colorPrimary}|${state.colorTertiary}|${imgLoaded ? activeImg?.src : "none"}|${width}x${height}`;
+    const cacheKey = `${state.themeMode}|${state.bgPreset}|${state.bgBrightness}|${state.bgBlur}|${state.colorPrimary}|${state.colorTertiary}|${imgLoaded ? activeImg?.src : "none"}|${width}x${height}`;
 
     if (typeof document !== "undefined" && (!this.bgCacheCanvas || this.bgCacheKey !== cacheKey)) {
       const cacheScale = state.bgBlur > 0 ? 0.45 : 0.7;
@@ -616,37 +669,63 @@ export class VisualizerRenderer {
           octx.drawImage(activeImg, rect.sx, rect.sy, rect.sw, rect.sh, -pad, -pad, drawW, drawH);
         } else {
           const presetDef = BG_PRESETS.find((p) => p.id === state.bgPreset);
-          const stops = presetDef?.gradientStops ?? ["#09090b", "#1e1b2e", "#12101a"];
           const g = octx.createLinearGradient(0, 0, cw * 0.45, ch);
-          g.addColorStop(0, stops[0]);
-          g.addColorStop(0.55, stops[1]);
-          g.addColorStop(1, stops[2]);
-          octx.fillStyle = g;
-          octx.fillRect(-pad, -pad, drawW, drawH);
+          if (isLightVideo) {
+            const accent = THEME_ACCENTS.find((a) => a.id === state.themeAccent);
+            g.addColorStop(0, "#ffffff");
+            g.addColorStop(0.55, "#f6f8fb");
+            g.addColorStop(1, "#edf1f7");
+            octx.fillStyle = g;
+            octx.fillRect(-pad, -pad, drawW, drawH);
 
-          const gx = cw * (presetDef?.glowX ?? 0.5);
-          const gy = ch * (presetDef?.glowY ?? 0.55);
-          const glowHex =
-            state.bgPreset === "dusk_gradient"
-              ? state.colorPrimary
-              : (presetDef?.glowColor ?? state.colorPrimary);
-          const horizonGlow = octx.createRadialGradient(gx, gy, 0, gx, gy, Math.max(cw, ch) * 0.58);
-          horizonGlow.addColorStop(0, rgbaString(glowHex, presetDef?.glowAlpha ?? 0.32));
-          horizonGlow.addColorStop(
-            0.52,
-            rgbaString(
-              state.bgPreset === "dusk_gradient" ? state.colorTertiary : stops[1],
-              0.2
-            )
-          );
-          horizonGlow.addColorStop(1, "rgba(9, 9, 11, 0)");
-          octx.fillStyle = horizonGlow;
-          octx.fillRect(-pad, -pad, drawW, drawH);
+            const gx = cw * (presetDef?.glowX ?? 0.5);
+            const gy = ch * (presetDef?.glowY ?? 0.52);
+            const glowHex = accent?.palette[400] ?? presetDef?.glowColor ?? state.colorPrimary;
+            const lightGlow = octx.createRadialGradient(gx, gy, 0, gx, gy, Math.max(cw, ch) * 0.62);
+            lightGlow.addColorStop(0, rgbaString(glowHex, 0.18));
+            lightGlow.addColorStop(0.55, rgbaString(state.colorPrimary, 0.07));
+            lightGlow.addColorStop(1, "rgba(255, 255, 255, 0)");
+            octx.fillStyle = lightGlow;
+            octx.fillRect(-pad, -pad, drawW, drawH);
+          } else {
+            const stops = presetDef?.gradientStops ?? ["#09090b", "#1e1b2e", "#12101a"];
+            g.addColorStop(0, stops[0]);
+            g.addColorStop(0.55, stops[1]);
+            g.addColorStop(1, stops[2]);
+            octx.fillStyle = g;
+            octx.fillRect(-pad, -pad, drawW, drawH);
+
+            const gx = cw * (presetDef?.glowX ?? 0.5);
+            const gy = ch * (presetDef?.glowY ?? 0.55);
+            const glowHex =
+              state.bgPreset === "dusk_gradient"
+                ? state.colorPrimary
+                : (presetDef?.glowColor ?? state.colorPrimary);
+            const horizonGlow = octx.createRadialGradient(gx, gy, 0, gx, gy, Math.max(cw, ch) * 0.58);
+            horizonGlow.addColorStop(0, rgbaString(glowHex, presetDef?.glowAlpha ?? 0.32));
+            horizonGlow.addColorStop(
+              0.52,
+              rgbaString(
+                state.bgPreset === "dusk_gradient" ? state.colorTertiary : stops[1],
+                0.2
+              )
+            );
+            horizonGlow.addColorStop(1, "rgba(9, 9, 11, 0)");
+            octx.fillStyle = horizonGlow;
+            octx.fillRect(-pad, -pad, drawW, drawH);
+          }
         }
 
         if ("filter" in octx) octx.filter = "none";
 
-        if (state.bgBrightness < 100) {
+        if (isLightVideo) {
+          if (imgLoaded) {
+            // Keep photos clearly visible while gently lifting them into a light-mode studio aesthetic
+            const lift = Math.max(0.28, Math.min(0.76, 0.38 + (state.bgBrightness / 130) * 0.32));
+            octx.fillStyle = `rgba(248, 250, 252, ${lift.toFixed(3)})`;
+            octx.fillRect(0, 0, cw, ch);
+          }
+        } else if (state.bgBrightness < 100) {
           const dimAlpha = Math.max(0, Math.min(0.85, 1 - state.bgBrightness / 100));
           octx.fillStyle = `rgba(0, 0, 0, ${dimAlpha.toFixed(3)})`;
           octx.fillRect(0, 0, cw, ch);
@@ -663,7 +742,7 @@ export class VisualizerRenderer {
     if (this.bgCacheCanvas) {
       ctx.drawImage(this.bgCacheCanvas, 0, 0, width, height);
     } else {
-      ctx.fillStyle = "#09090b";
+      ctx.fillStyle = isLightVideo ? "#f8fafc" : "#09090b";
       ctx.fillRect(0, 0, width, height);
     }
 
@@ -677,7 +756,7 @@ export class VisualizerRenderer {
       height * 0.45 + driftY,
       width * 0.46
     );
-    driftGlow.addColorStop(0, rgbaString(state.colorPrimary, 0.12 + this.smoothBass * 0.1));
+    driftGlow.addColorStop(0, rgbaString(state.colorPrimary, isLightVideo ? (0.09 + this.smoothBass * 0.08) : (0.12 + this.smoothBass * 0.12)));
     driftGlow.addColorStop(1, "rgba(0,0,0,0)");
     ctx.fillStyle = driftGlow;
     ctx.fillRect(0, 0, width, height);
@@ -724,7 +803,14 @@ export class VisualizerRenderer {
     const { ctx, width, height, dt, elapsedSec, scale, state, particleType } = params;
     const count = Math.min(this.particles.length, Math.max(15, Math.round(state.particleDensity)));
     const energyBoost =
-      1 + this.smoothBass * (particleType === "burst" ? 2.8 : particleType === "embers" ? 1.6 : 1.0);
+      1 + this.smoothBass * (particleType === "burst" ? 2.8 : particleType === "embers" || particleType === "lightning" ? 1.8 : 1.0);
+    const themeAccent = THEME_ACCENTS.find((a) => a.id === state.themeAccent) ?? THEME_ACCENTS[0];
+    const useTheme = Boolean(state.particleUseThemeColor);
+    const isLightVideo = state.themeMode === "light";
+
+    const pPrimary = useTheme ? themeAccent.palette[500] : state.colorPrimary;
+    const pSecondary = useTheme ? themeAccent.palette[300] : state.colorSecondary;
+    const pTertiary = useTheme ? themeAccent.palette[600] : state.colorTertiary;
 
     ctx.save();
     for (let i = 0; i < count; i += 1) {
@@ -755,13 +841,170 @@ export class VisualizerRenderer {
         const px = p.x * width;
         const py = p.y * height;
         const streakLen = (20 + p.radius * 9) * scale * (0.9 + this.smoothBass * 0.35);
-        ctx.globalAlpha = Math.min(0.6, p.alpha * 0.55);
-        ctx.strokeStyle = rgbaString(state.colorSecondary, 0.85);
+        ctx.globalAlpha = Math.min(0.65, p.alpha * (isLightVideo ? 0.48 : 0.58));
+        ctx.strokeStyle = useTheme ? pPrimary : rgbaString(isLightVideo ? "#334155" : pSecondary, 0.85);
         ctx.lineWidth = Math.max(0.9, 1.2 * scale);
         ctx.beginPath();
         ctx.moveTo(px, py);
         ctx.lineTo(px + streakLen * 0.25, py - streakLen);
         ctx.stroke();
+        continue;
+      } else if (particleType === "matrix") {
+        p.y += (0.22 + p.speedY * 4.2) * state.particleSpeed * (1 + this.smoothBass * 0.5) * dt;
+        if (p.y > 1.12) {
+          p.y = -0.1;
+          p.x = ((i * 0.0618 + Math.floor(elapsedSec * 2) * 0.03) % 0.98) + 0.01;
+        }
+        const px = p.x * width;
+        const py = p.y * height;
+        const len = (24 + p.radius * 18) * scale;
+        const grad = ctx.createLinearGradient(px, py - len, px, py);
+        const col = useTheme ? pPrimary : state.colorPrimary;
+        grad.addColorStop(0, rgbaString(col, 0));
+        grad.addColorStop(0.8, rgbaString(col, 0.65));
+        grad.addColorStop(1, useTheme ? pSecondary : "#ffffff");
+        ctx.globalAlpha = Math.min(0.85, p.alpha * 0.85);
+        ctx.strokeStyle = grad;
+        ctx.lineWidth = Math.max(1.2, p.radius * 0.9 * scale);
+        ctx.beginPath();
+        ctx.moveTo(px, py - len);
+        ctx.lineTo(px, py);
+        ctx.stroke();
+        continue;
+      } else if (particleType === "lightning") {
+        p.x += (Math.sin(elapsedSec * 9.5 + p.twinklePhase * 3) * 0.14) * state.particleSpeed * dt;
+        p.y += (Math.cos(elapsedSec * 8.2 + p.twinklePhase * 2) * 0.14) * state.particleSpeed * dt;
+        if (p.x < 0.02 || p.x > 0.98) p.x = 0.5 + (p.colorStop - 0.5) * 0.6;
+        if (p.y < 0.02 || p.y > 0.98) p.y = 0.5 + (p.colorStop - 0.5) * 0.5;
+        if (i % 2 === 0 && (twinkle > 0.68 || this.beatImpulse > 0.25)) {
+          const px = p.x * width;
+          const py = p.y * height;
+          const len = (14 + p.radius * 14 + this.beatImpulse * 28) * scale;
+          const ang = p.twinklePhase + elapsedSec * 2.5;
+          ctx.globalAlpha = Math.min(0.95, 0.45 + this.beatImpulse * 0.5);
+          ctx.strokeStyle = useTheme ? pPrimary : pSecondary;
+          ctx.lineWidth = Math.max(1, 1.5 * scale);
+          ctx.beginPath();
+          ctx.moveTo(px, py);
+          ctx.lineTo(px + Math.cos(ang) * len * 0.45, py + Math.sin(ang) * len * 0.45 - 6 * scale);
+          ctx.lineTo(px + Math.cos(ang) * len, py + Math.sin(ang) * len);
+          ctx.stroke();
+        }
+        continue;
+      } else if (particleType === "petals") {
+        p.y += (0.04 + p.speedY * 1.4) * state.particleSpeed * dt;
+        p.x += Math.sin(elapsedSec * 1.8 + p.twinklePhase) * 0.045 * state.particleSpeed * dt;
+        if (p.y > 1.06) {
+          p.y = -0.05;
+          p.x = (p.x + 0.31) % 1;
+        }
+        const px = p.x * width;
+        const py = p.y * height;
+        ctx.save();
+        ctx.translate(px, py);
+        ctx.rotate(elapsedSec * 1.4 + p.twinklePhase);
+        ctx.fillStyle = useTheme ? (i % 2 === 0 ? pPrimary : pSecondary) : (i % 2 === 0 ? state.colorSecondary : "#fda4af");
+        ctx.globalAlpha = Math.min(0.82, p.alpha * 0.8);
+        ctx.beginPath();
+        ctx.ellipse(0, 0, p.radius * 3.1 * scale, p.radius * 1.45 * scale, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+        continue;
+      } else if (particleType === "bubbles") {
+        p.y -= (0.032 + p.speedY * 1.15) * state.particleSpeed * dt;
+        p.x += Math.sin(elapsedSec * 1.1 + p.twinklePhase) * 0.018 * state.particleSpeed * dt;
+        if (p.y < -0.08) {
+          p.y = 1.06;
+          p.x = (p.x + 0.37) % 1;
+        }
+        const px = p.x * width;
+        const py = p.y * height;
+        const br = (p.radius * 4.6 + this.smoothBass * 4.5) * scale;
+        const bCol = useTheme ? pPrimary : state.colorSecondary;
+        ctx.globalAlpha = Math.min(0.65, p.alpha * 0.58);
+        ctx.strokeStyle = bCol;
+        ctx.lineWidth = Math.max(1, 1.4 * scale);
+        ctx.beginPath();
+        ctx.arc(px, py, br, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = rgbaString(bCol, 0.14);
+        ctx.fill();
+        ctx.fillStyle = "rgba(255,255,255,0.65)";
+        ctx.beginPath();
+        ctx.arc(px - br * 0.32, py - br * 0.32, Math.max(1, br * 0.18), 0, Math.PI * 2);
+        ctx.fill();
+        continue;
+      } else if (particleType === "confetti") {
+        p.y += (0.08 + p.speedY * 2.2) * state.particleSpeed * dt;
+        p.x += Math.sin(elapsedSec * 2.6 + p.twinklePhase) * 0.04 * state.particleSpeed * dt;
+        if (p.y > 1.06) {
+          p.y = -0.06;
+          p.x = (p.x + 0.53) % 1;
+        }
+        const px = p.x * width;
+        const py = p.y * height;
+        const palette = useTheme
+          ? [themeAccent.palette[300], themeAccent.palette[400], themeAccent.palette[500], themeAccent.palette[600]]
+          : ["#f43f5e", "#fbbf24", "#22d3ee", "#a855f7", "#34d399"];
+        ctx.save();
+        ctx.translate(px, py);
+        ctx.rotate(elapsedSec * (2 + (i % 3)) + p.twinklePhase);
+        ctx.scale(Math.cos(elapsedSec * 3.5 + p.twinklePhase), 1);
+        ctx.fillStyle = palette[i % palette.length];
+        ctx.globalAlpha = Math.min(0.92, p.alpha * 0.9);
+        ctx.fillRect(-p.radius * 2.2 * scale, -p.radius * 1.1 * scale, p.radius * 4.4 * scale, p.radius * 2.2 * scale);
+        ctx.restore();
+        continue;
+      } else if (particleType === "musical_notes") {
+        p.y -= (0.03 + p.speedY * 1.0) * state.particleSpeed * energyBoost * dt;
+        p.x += Math.sin(elapsedSec * 1.5 + p.twinklePhase) * 0.02 * state.particleSpeed * dt;
+        if (p.y < -0.08) {
+          p.y = 1.06;
+          p.x = (p.x + 0.43) % 1;
+        }
+        if (i > Math.min(48, count)) continue;
+        const px = p.x * width;
+        const py = p.y * height;
+        const glyphs = ["♪", "♫", "♩", "♬"];
+        ctx.save();
+        ctx.font = `600 ${Math.round((16 + p.radius * 5.2 + this.smoothBass * 5) * scale)}px sans-serif`;
+        ctx.fillStyle = useTheme ? (i % 2 === 0 ? pPrimary : pSecondary) : (i % 2 === 0 ? state.colorPrimary : state.colorSecondary);
+        ctx.globalAlpha = Math.min(0.85, p.alpha * twinkle * 0.85);
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(glyphs[i % glyphs.length], px, py);
+        ctx.restore();
+        continue;
+      } else if (particleType === "aurora_orbs") {
+        p.x += Math.sin(elapsedSec * 0.35 + p.twinklePhase) * 0.018 * state.particleSpeed * dt;
+        p.y += Math.cos(elapsedSec * 0.28 + p.twinklePhase * 1.4) * 0.015 * state.particleSpeed * dt;
+        if (i > Math.min(28, count)) continue;
+        const px = p.x * width;
+        const py = p.y * height;
+        const orbR = (28 + p.radius * 26 + this.smoothBass * 18) * scale;
+        const col = i % 2 === 0 ? pPrimary : pSecondary;
+        const orb = ctx.createRadialGradient(px, py, 0, px, py, orbR);
+        orb.addColorStop(0, rgbaString(col, isLightVideo ? 0.22 : 0.28));
+        orb.addColorStop(0.55, rgbaString(col, isLightVideo ? 0.08 : 0.1));
+        orb.addColorStop(1, "rgba(0,0,0,0)");
+        ctx.globalAlpha = 0.85 * twinkle;
+        ctx.fillStyle = orb;
+        ctx.beginPath();
+        ctx.arc(px, py, orbR, 0, Math.PI * 2);
+        ctx.fill();
+        continue;
+      } else if (particleType === "nebula_sparks") {
+        const angle = elapsedSec * (0.14 + p.speedY * 2.2) * state.particleSpeed + p.twinklePhase;
+        const orbitR = 0.12 + (p.colorStop * 0.42) + this.smoothBass * 0.04;
+        const px = width * 0.5 + Math.cos(angle) * Math.min(width, height) * orbitR * 1.1;
+        const py = height * 0.47 + Math.sin(angle) * Math.min(width, height) * orbitR * 0.8;
+        const col = samplePaletteColor(p.colorStop, useTheme ? "gradient3" : state.colorMode, pPrimary, pSecondary, pTertiary, elapsedSec * 0.35);
+        const nr = p.radius * scale * (1.2 + twinkle * 0.65 + this.smoothBass * 0.4);
+        ctx.fillStyle = col;
+        ctx.globalAlpha = Math.min(0.95, p.alpha * twinkle * 0.85);
+        ctx.beginPath();
+        ctx.arc(px, py, nr, 0, Math.PI * 2);
+        ctx.fill();
         continue;
       } else if (particleType === "snow") {
         p.y += (0.022 + p.speedY * 0.85) * state.particleSpeed * dt;
@@ -805,15 +1048,17 @@ export class VisualizerRenderer {
 
       let color = samplePaletteColor(
         p.colorStop,
-        state.colorMode,
-        state.colorPrimary,
-        state.colorSecondary,
-        state.colorTertiary,
+        useTheme ? "gradient3" : state.colorMode,
+        pPrimary,
+        pSecondary,
+        pTertiary,
         elapsedSec * 0.3
       );
-      if (particleType === "snow") color = "#f8fafc";
-      else if (particleType === "embers") color = p.colorStop > 0.55 ? "#fb923c" : "#fbbf24";
-      else if (particleType === "stars") color = p.colorStop > 0.7 ? "#fef3c7" : "#e2e8f0";
+      if (!useTheme) {
+        if (particleType === "snow") color = isLightVideo ? "#94a3b8" : "#f8fafc";
+        else if (particleType === "embers") color = p.colorStop > 0.55 ? "#fb923c" : "#fbbf24";
+        else if (particleType === "stars") color = isLightVideo ? "#475569" : (p.colorStop > 0.7 ? "#fef3c7" : "#e2e8f0");
+      }
 
       const isBokeh = particleType === "fireflies";
       const radius =
@@ -1320,7 +1565,7 @@ export class VisualizerRenderer {
           ctx.fillStyle = isPeak ? state.colorSecondary : color;
           ctx.globalAlpha = isPeak ? 1 : 0.92;
         } else {
-          ctx.fillStyle = "rgba(255, 255, 255, 0.06)";
+          ctx.fillStyle = state.themeMode === "light" ? "rgba(15, 23, 42, 0.08)" : "rgba(255, 255, 255, 0.06)";
           ctx.globalAlpha = 1;
         }
         this.roundRect(ctx, x, y, cellW, cellH, 3 * scale);
@@ -1788,8 +2033,13 @@ export class VisualizerRenderer {
       }
 
       const discGrad = ctx.createRadialGradient(0, -innerR * 0.25, 0, 0, 0, innerR);
-      discGrad.addColorStop(0, "rgba(28, 28, 32, 0.92)");
-      discGrad.addColorStop(1, "rgba(9, 9, 11, 0.96)");
+      if (state.themeMode === "light") {
+        discGrad.addColorStop(0, "rgba(255, 255, 255, 0.96)");
+        discGrad.addColorStop(1, "rgba(226, 232, 240, 0.95)");
+      } else {
+        discGrad.addColorStop(0, "rgba(28, 28, 32, 0.92)");
+        discGrad.addColorStop(1, "rgba(9, 9, 11, 0.96)");
+      }
       ctx.fillStyle = discGrad;
       ctx.beginPath();
       ctx.arc(0, 0, innerR, 0, Math.PI * 2);
@@ -1911,11 +2161,19 @@ export class VisualizerRenderer {
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
 
+    const isLightVideo = state.themeMode === "light";
+    const resolvedTitleColor = ensureReadableTextColor(
+      state.titleColor || "#f8fafc",
+      isLightVideo,
+      "#0f172a",
+      "#f8fafc"
+    );
+
     if (state.songTitle.trim()) {
       const titlePx = Math.round(state.titleSize * scale * (isPortrait ? 0.86 : 1));
       const fontFamily = getFontFamily(state.titleFont);
       ctx.font = `600 ${titlePx}px ${fontFamily}`;
-      ctx.fillStyle = "rgba(0,0,0,0.6)";
+      ctx.fillStyle = isLightVideo ? "rgba(255,255,255,0.65)" : "rgba(0,0,0,0.6)";
       this.fillTextWithTracking(
         ctx,
         state.songTitle.trim(),
@@ -1923,7 +2181,7 @@ export class VisualizerRenderer {
         baseY + 2.5 * scale,
         titlePx * state.titleLetterSpacing
       );
-      ctx.fillStyle = state.titleColor || "#f8fafc";
+      ctx.fillStyle = resolvedTitleColor;
       this.fillTextWithTracking(
         ctx,
         state.songTitle.trim(),
@@ -1935,8 +2193,8 @@ export class VisualizerRenderer {
 
     if (state.artistName.trim()) {
       const artistPx = Math.round(Math.max(15, state.titleSize * 0.35) * scale * (isPortrait ? 0.9 : 1));
-      ctx.font = `300 ${artistPx}px "Plus Jakarta Sans", ui-sans-serif, sans-serif`;
-      ctx.fillStyle = rgbaString(state.titleColor || "#f8fafc", 0.72);
+      ctx.font = `${isLightVideo ? 500 : 300} ${artistPx}px "Plus Jakarta Sans", ui-sans-serif, sans-serif`;
+      ctx.fillStyle = rgbaString(resolvedTitleColor, 0.78);
       this.fillTextWithTracking(
         ctx,
         state.artistName.trim().toUpperCase(),
@@ -1950,7 +2208,7 @@ export class VisualizerRenderer {
       const wmPx = Math.round(14 * scale);
       ctx.textAlign = "right";
       ctx.font = `400 ${wmPx}px "Plus Jakarta Sans", ui-sans-serif, sans-serif`;
-      ctx.fillStyle = "rgba(244, 244, 245, 0.56)";
+      ctx.fillStyle = isLightVideo ? "rgba(15, 23, 42, 0.58)" : "rgba(244, 244, 245, 0.56)";
       ctx.fillText(state.watermark.trim(), width - 36 * scale, height - 28 * scale);
     }
 
@@ -2016,24 +2274,44 @@ export class VisualizerRenderer {
       ctx.restore();
       return;
     }
+    const isLightVideo = state.themeMode === "light";
+    const backdropIsLight = state.lyricBackdropTheme === "light";
+    const hasVisibleBackdrop = state.lyricBackdropOpacity > 0.08;
+    const effectiveLightBehindText = hasVisibleBackdrop ? backdropIsLight : isLightVideo;
+    const resolvedLyricColor = ensureReadableTextColor(
+      state.lyricColor || "#fef3c7",
+      effectiveLightBehindText,
+      "#0f172a",
+      "#fef3c7"
+    );
+    const lyricShadowColor = effectiveLightBehindText
+      ? "rgba(255, 255, 255, 0.7)"
+      : "rgba(0, 0, 0, 0.65)";
+
     const fullText = singleSentence;
-    const maxTextWidth = width * 0.84;
-    const wrapped = this.wrapText(ctx, fullText, maxTextWidth).slice(0, 2);
-    const lineHeight = fontPx * 1.32;
+    const maxTextWidth = width * 0.86;
+    const maxWrapLines = fontPx >= 48 ? 3 : 2;
+    const wrapped = this.wrapText(ctx, fullText, maxTextWidth).slice(0, maxWrapLines);
+    const lineHeight = fontPx * 1.28;
     const totalH = (wrapped.length - 1) * lineHeight;
 
-    // Optional dark backdrop plate for crisp readability on bright media
+    // Backdrop plate (dark or light selectable) for crisp readability
     if (state.lyricBackdropOpacity > 0.01 && wrapped.length > 0) {
       const widest = Math.max(...wrapped.map((l) => ctx.measureText(l).width));
-      const padX = 28 * scale;
-      const padY = 14 * scale;
-      const boxW = Math.min(width * 0.9, widest + padX * 2);
-      const boxH = totalH + fontPx * 1.25 + padY * 2;
+      const padX = Math.max(24, fontPx * 0.72) * scale;
+      const padY = Math.max(12, fontPx * 0.34) * scale;
+      const boxW = Math.min(width * 0.92, widest + padX * 2);
+      const boxH = totalH + fontPx * 1.22 + padY * 2;
       ctx.save();
       ctx.globalAlpha = fadeOutFactor * state.lyricBackdropOpacity;
-      ctx.fillStyle = "#09090b";
-      this.roundRect(ctx, width / 2 - boxW / 2, y - boxH / 2, boxW, boxH, 14 * scale);
+      ctx.fillStyle = backdropIsLight ? "#f8fafc" : "#09090b";
+      this.roundRect(ctx, width / 2 - boxW / 2, y - boxH / 2, boxW, boxH, 16 * scale);
       ctx.fill();
+      if (backdropIsLight) {
+        ctx.strokeStyle = "rgba(15, 23, 42, 0.14)";
+        ctx.lineWidth = Math.max(1, 1.5 * scale);
+        ctx.stroke();
+      }
       ctx.restore();
     }
 
@@ -2088,7 +2366,7 @@ export class VisualizerRenderer {
       }
 
       const highlightHex = state.karaokeHighlightColor || state.colorPrimary;
-      const baseHex = state.lyricColor || "#fef3c7";
+      const baseHex = resolvedLyricColor;
 
       ctx.globalAlpha = fadeOutFactor;
       ctx.textAlign = "left";
@@ -2139,8 +2417,8 @@ export class VisualizerRenderer {
 
           if (isFuture) {
             // Subtle dim preview when NOT in strict reveal mode
-            ctx.globalAlpha = fadeOutFactor * (state.lyricWordMode === "reveal" ? 0.16 : 0.34);
-            ctx.fillStyle = "rgba(0,0,0,0.55)";
+            ctx.globalAlpha = fadeOutFactor * (state.lyricWordMode === "reveal" ? 0.16 : 0.38);
+            ctx.fillStyle = lyricShadowColor;
             ctx.fillText(item.text, -item.width / 2, 2 * scale);
             ctx.fillStyle = baseHex;
             ctx.fillText(item.text, -item.width / 2, 0);
@@ -2214,9 +2492,9 @@ export class VisualizerRenderer {
         const leftX = width / 2 - measuredW / 2;
 
         ctx.globalAlpha = fadeOutFactor;
-        ctx.fillStyle = "rgba(0,0,0,0.68)";
+        ctx.fillStyle = lyricShadowColor;
         ctx.fillText(line, width / 2, ly + 2 * scale);
-        ctx.fillStyle = rgbaString(state.lyricColor || "#fef3c7", 0.34);
+        ctx.fillStyle = rgbaString(resolvedLyricColor, 0.38);
         ctx.fillText(line, width / 2, ly);
 
         const lineStartFrac = consumed / totalChars;
@@ -2243,7 +2521,7 @@ export class VisualizerRenderer {
 
       const barW = Math.min(width * 0.36, 360 * scale);
       const barY = y + totalH / 2 + fontPx * 0.85;
-      ctx.fillStyle = "rgba(255,255,255,0.16)";
+      ctx.fillStyle = effectiveLightBehindText ? "rgba(15,23,42,0.16)" : "rgba(255,255,255,0.16)";
       this.roundRect(ctx, width / 2 - barW / 2, barY, barW, 3 * scale, 2 * scale);
       ctx.fill();
       ctx.fillStyle = state.karaokeHighlightColor || state.colorPrimary;
@@ -2260,23 +2538,29 @@ export class VisualizerRenderer {
       const partial = fullText.slice(0, charCount);
       const cursor = Math.sin(elapsedSec * 7.5) > 0 && charCount < fullText.length ? "|" : "";
       ctx.globalAlpha = fadeOutFactor;
-      ctx.fillStyle = "rgba(0,0,0,0.68)";
+      ctx.fillStyle = lyricShadowColor;
       ctx.fillText(partial + cursor, width / 2, y + 2 * scale);
-      ctx.fillStyle = state.lyricColor || "#fef3c7";
+      ctx.fillStyle = resolvedLyricColor;
       ctx.fillText(partial + cursor, width / 2, y);
       drawNextLinePreview();
       ctx.restore();
       return;
     }
 
+    let offsetX = 0;
     let offsetY = 0;
     let alpha = eased * fadeOutFactor;
-    let scaleText = 1;
+    let scaleX = 1;
+    let scaleY = 1;
 
     if (state.lyricAnimation === "slide") {
-      offsetY = (1 - eased) * 22 * scale;
+      offsetY = (1 - eased) * 26 * scale;
+    } else if (state.lyricAnimation === "slide_down") {
+      offsetY = -(1 - eased) * 26 * scale;
+    } else if (state.lyricAnimation === "slide_left") {
+      offsetX = (1 - eased) * 56 * scale;
     } else if (state.lyricAnimation === "glow") {
-      alpha = (0.28 + eased * 0.72 + vocalBoost * 0.14) * fadeOutFactor;
+      alpha = (0.3 + eased * 0.7 + vocalBoost * 0.14) * fadeOutFactor;
     } else if (state.lyricAnimation === "blur_reveal") {
       offsetY = (1 - eased) * 10 * scale;
       if ("filter" in ctx && transitionProgress < 0.98) {
@@ -2284,27 +2568,59 @@ export class VisualizerRenderer {
         ctx.filter = `blur(${blur.toFixed(1)}px)`;
       }
     } else if (state.lyricAnimation === "scale_pop") {
-      scaleText = 0.88 + eased * 0.12 + this.smoothBass * 0.03 + vocalBoost * 0.025;
+      const s = 0.88 + eased * 0.12 + this.smoothBass * 0.035 + vocalBoost * 0.025;
+      scaleX = s;
+      scaleY = s;
+    } else if (state.lyricAnimation === "zoom_out") {
+      const s = 1.28 - eased * 0.28 + this.beatImpulse * 0.02;
+      scaleX = s;
+      scaleY = s;
+    } else if (state.lyricAnimation === "flip_in") {
+      scaleY = Math.max(0.05, eased);
+    } else if (state.lyricAnimation === "neon_flicker") {
+      const flick = transitionProgress < 0.42
+        ? (Math.sin(elapsedSec * 48) > -0.15 ? 1 : 0.22)
+        : 0.9 + Math.sin(elapsedSec * 12) * 0.1;
+      alpha = flick * fadeOutFactor;
+    } else if (state.lyricAnimation === "split_reveal") {
+      const widest = Math.max(10, ...wrapped.map((l) => ctx.measureText(l).width)) + 20 * scale;
+      const openW = widest * Math.max(0.04, eased);
+      ctx.beginPath();
+      ctx.rect(width / 2 - openW / 2, y - totalH / 2 - fontPx * 1.4, openW, totalH + fontPx * 2.8);
+      ctx.clip();
     }
 
     ctx.globalAlpha = Math.max(0.05, Math.min(1, alpha));
-    if (Math.abs(scaleText - 1) > 0.002) {
+    if (Math.abs(scaleX - 1) > 0.002 || Math.abs(scaleY - 1) > 0.002) {
       ctx.translate(width / 2, y);
-      ctx.scale(scaleText, scaleText);
+      ctx.scale(scaleX, scaleY);
       ctx.translate(-width / 2, -y);
     }
 
     wrapped.forEach((line, idx) => {
-      const ly = y + offsetY - totalH / 2 + idx * lineHeight;
-      if (state.lyricAnimation === "glow") {
-        ctx.fillStyle = rgbaString(state.colorPrimary, 0.25 + vocalBoost * 0.22);
-        ctx.fillText(line, width / 2, ly + 1.5 * scale);
+      const waveY =
+        state.lyricAnimation === "wave_bounce"
+          ? Math.sin(elapsedSec * 6.2 + idx * 1.2) * (4 + vocalBoost * 6) * scale - (1 - eased) * 18 * scale
+          : 0;
+      const ly = y + offsetY + waveY - totalH / 2 + idx * lineHeight;
+      const lx = width / 2 + offsetX;
+
+      if (state.lyricAnimation === "glitch") {
+        const jx = (Math.sin(elapsedSec * 36 + idx * 2) * (transitionProgress < 0.5 ? 7 : 2.5 + this.beatImpulse * 5)) * scale;
+        ctx.fillStyle = "rgba(255, 0, 85, 0.72)";
+        ctx.fillText(line, lx - jx, ly);
+        ctx.fillStyle = "rgba(0, 242, 255, 0.72)";
+        ctx.fillText(line, lx + jx, ly);
+      } else if (state.lyricAnimation === "glow" || state.lyricAnimation === "neon_flicker") {
+        ctx.fillStyle = rgbaString(state.colorPrimary, 0.3 + vocalBoost * 0.25);
+        ctx.fillText(line, lx, ly + 1.5 * scale);
+        ctx.fillText(line, lx, ly - 1 * scale);
       } else {
-        ctx.fillStyle = "rgba(0, 0, 0, 0.65)";
-        ctx.fillText(line, width / 2, ly + 2 * scale);
+        ctx.fillStyle = lyricShadowColor;
+        ctx.fillText(line, lx, ly + 2 * scale);
       }
-      ctx.fillStyle = state.lyricColor || "#fef3c7";
-      ctx.fillText(line, width / 2, ly);
+      ctx.fillStyle = resolvedLyricColor;
+      ctx.fillText(line, lx, ly);
     });
 
     ctx.filter = "none";
