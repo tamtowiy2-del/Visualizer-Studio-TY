@@ -1,4 +1,5 @@
 import {
+  browserPopupRedirectResolver,
   onAuthStateChanged,
   signInWithPopup,
   signOut,
@@ -16,6 +17,7 @@ import {
 } from "react";
 import { auth, googleProvider } from "../firebase";
 import { ensureUserProfile } from "../utils/cloudSync";
+import { formatCloudProfileError, parseGoogleAuthError } from "../utils/firebaseErrors";
 
 interface FirebaseContextValue {
   authReady: boolean;
@@ -23,31 +25,17 @@ interface FirebaseContextValue {
   user: User | null;
   isBusy: boolean;
   authError: string | null;
+  profileError: string | null;
   signInWithGoogle: () => Promise<User | null>;
   signOutUser: () => Promise<void>;
+  retryProfileSync: () => Promise<void>;
   clearAuthError: () => void;
 }
 
 const FirebaseContext = createContext<FirebaseContextValue | null>(null);
 
-function formatAuthError(err: unknown): string {
-  const code =
-    typeof err === "object" && err !== null && "code" in err
-      ? String((err as { code?: unknown }).code)
-      : "";
-  if (code === "auth/popup-closed-by-user" || code === "auth/cancelled-popup-request") {
-    return "Login Google dibatalkan.";
-  }
-  if (code === "auth/popup-blocked") {
-    return "Popup login diblokir browser. Izinkan popup untuk situs ini lalu coba lagi.";
-  }
-  if (code === "auth/unauthorized-domain") {
-    return "Domain situs ini belum terdaftar di Firebase Authentication > Authorized domains.";
-  }
-  if (code === "auth/network-request-failed") {
-    return "Koneksi internet bermasalah. Penyimpanan lokal browser tetap aktif.";
-  }
-  return "Gagal masuk dengan Google. Coba beberapa saat lagi.";
+function getCurrentHostname(): string {
+  return typeof window !== "undefined" ? window.location.hostname : "";
 }
 
 export function FirebaseProvider({ children }: { children: ReactNode }) {
@@ -56,7 +44,32 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [isBusy, setIsBusy] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [profileError, setProfileError] = useState<string | null>(null);
   const activeUidRef = useRef<string | null>(null);
+  const readyUidRef = useRef<string | null>(null);
+
+  const syncUserProfile = useCallback(async (targetUser: User): Promise<boolean> => {
+    const uid = targetUser.uid;
+    activeUidRef.current = uid;
+    setProfileError(null);
+    try {
+      await ensureUserProfile(targetUser);
+      if (activeUidRef.current === uid) {
+        readyUidRef.current = uid;
+        setProfileReady(true);
+        setProfileError(null);
+      }
+      return true;
+    } catch (err) {
+      console.error("[FirebaseProfile]", err);
+      if (activeUidRef.current === uid) {
+        readyUidRef.current = null;
+        setProfileReady(false);
+        setProfileError(formatCloudProfileError(err));
+      }
+      return false;
+    }
+  }, []);
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (nextUser) => {
@@ -66,61 +79,88 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
       setAuthReady(true);
 
       if (!nextUser || !nextUid) {
+        readyUidRef.current = null;
         setProfileReady(false);
+        setProfileError(null);
+        return;
+      }
+
+      // Skip re-sync if the same UID is already marked ready
+      if (readyUidRef.current === nextUid) {
+        setProfileReady(true);
         return;
       }
 
       setProfileReady(false);
-      void ensureUserProfile(nextUser)
-        .then(() => {
-          if (activeUidRef.current === nextUid) {
-            setProfileReady(true);
-          }
-        })
-        .catch(() => {
-          // Non-blocking: local studio workflow stays usable even if offline
-          if (activeUidRef.current === nextUid) {
-            setProfileReady(false);
-          }
-        });
+      void syncUserProfile(nextUser);
     });
     return unsubscribe;
-  }, []);
+  }, [syncUserProfile]);
 
   const signInWithGoogle = useCallback(async (): Promise<User | null> => {
     setIsBusy(true);
     setAuthError(null);
+    setProfileError(null);
+
+    let signedInUser: User;
     try {
-      const cred = await signInWithPopup(auth, googleProvider);
-      activeUidRef.current = cred.user.uid;
-      await ensureUserProfile(cred.user);
-      if (activeUidRef.current === cred.user.uid) {
-        setProfileReady(true);
-      }
-      return cred.user;
+      const cred = await signInWithPopup(auth, googleProvider, browserPopupRedirectResolver);
+      signedInUser = cred.user;
     } catch (err) {
-      setAuthError(formatAuthError(err));
+      const parsed = parseGoogleAuthError(err, getCurrentHostname());
+      console.error("[FirebaseAuth]", parsed.code, parsed.message, err);
+      setAuthError(parsed.friendlyMessage);
+      setIsBusy(false);
       return null;
+    }
+
+    // Google Sign-In succeeded — keep the user signed in even if Firestore profile sync fails
+    activeUidRef.current = signedInUser.uid;
+    setUser(signedInUser);
+    setAuthReady(true);
+    setAuthError(null);
+
+    try {
+      await syncUserProfile(signedInUser);
+      return signedInUser;
     } finally {
       setIsBusy(false);
     }
-  }, []);
+  }, [syncUserProfile]);
+
+  const retryProfileSync = useCallback(async (): Promise<void> => {
+    const current = auth.currentUser ?? user;
+    if (!current) return;
+    setIsBusy(true);
+    try {
+      await syncUserProfile(current);
+    } finally {
+      setIsBusy(false);
+    }
+  }, [syncUserProfile, user]);
 
   const signOutUser = useCallback(async (): Promise<void> => {
     setIsBusy(true);
     setAuthError(null);
+    setProfileError(null);
     try {
       activeUidRef.current = null;
+      readyUidRef.current = null;
       setProfileReady(false);
       await signOut(auth);
     } catch (err) {
-      setAuthError(formatAuthError(err));
+      const parsed = parseGoogleAuthError(err, getCurrentHostname());
+      console.error("[FirebaseAuth:signOut]", parsed.code, parsed.message, err);
+      setAuthError(parsed.friendlyMessage);
     } finally {
       setIsBusy(false);
     }
   }, []);
 
-  const clearAuthError = useCallback(() => setAuthError(null), []);
+  const clearAuthError = useCallback(() => {
+    setAuthError(null);
+    setProfileError(null);
+  }, []);
 
   const value = useMemo<FirebaseContextValue>(
     () => ({
@@ -129,11 +169,24 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
       user,
       isBusy,
       authError,
+      profileError,
       signInWithGoogle,
       signOutUser,
+      retryProfileSync,
       clearAuthError,
     }),
-    [authReady, profileReady, user, isBusy, authError, signInWithGoogle, signOutUser, clearAuthError],
+    [
+      authReady,
+      profileReady,
+      user,
+      isBusy,
+      authError,
+      profileError,
+      signInWithGoogle,
+      signOutUser,
+      retryProfileSync,
+      clearAuthError,
+    ],
   );
 
   return <FirebaseContext.Provider value={value}>{children}</FirebaseContext.Provider>;

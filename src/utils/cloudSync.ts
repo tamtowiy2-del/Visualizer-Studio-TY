@@ -179,52 +179,82 @@ function tsToMs(val: unknown): number {
   return Date.now();
 }
 
+const inFlightProfiles = new Map<string, Promise<void>>();
+
 export async function ensureUserProfile(user: User): Promise<void> {
   const uid = sanitizeId(user.uid, "u");
-  const path = `users/${uid}`;
-  const ref = doc(db, "users", uid);
-  const displayName = clampString(user.displayName || user.email || "Kreator Studio", CLOUD_LIMITS.MAX_NAME_LEN) || "Kreator Studio";
-  const email = optionalString(user.email, CLOUD_LIMITS.MAX_EMAIL_LEN);
-  const photoURL = optionalString(user.photoURL, CLOUD_LIMITS.MAX_PHOTO_LEN);
+  const existingPromise = inFlightProfiles.get(uid);
+  if (existingPromise) {
+    return existingPromise;
+  }
 
-  try {
-    const snap = await getDoc(ref);
-    if (!snap.exists()) {
-      await setDoc(ref, {
-        uid,
+  const task = (async () => {
+    const path = `users/${uid}`;
+    const ref = doc(db, "users", uid);
+    const displayName =
+      clampString(user.displayName || user.email || "Kreator Studio", CLOUD_LIMITS.MAX_NAME_LEN) ||
+      "Kreator Studio";
+    const email = optionalString(user.email, CLOUD_LIMITS.MAX_EMAIL_LEN);
+    const photoURL = optionalString(user.photoURL, CLOUD_LIMITS.MAX_PHOTO_LEN);
+
+    try {
+      const snap = await getDoc(ref);
+      if (!snap.exists()) {
+        try {
+          await setDoc(ref, {
+            uid,
+            displayName,
+            ...(email ? { email } : {}),
+            ...(photoURL ? { photoURL } : {}),
+            role: "user",
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+          return;
+        } catch (createErr) {
+          // Cross-tab/cross-origin race: if another session created the profile
+          // at the same instant, re-read before treating it as a failure.
+          const verifySnap = await getDoc(ref).catch(() => null);
+          if (verifySnap?.exists()) {
+            return;
+          }
+          throw createErr;
+        }
+      }
+
+      const existing = snap.data() as {
+        displayName?: string;
+        email?: string | null;
+        photoURL?: string | null;
+      };
+      const nextEmail = email ?? null;
+      const nextPhoto = photoURL ?? null;
+      if (
+        existing.displayName === displayName &&
+        (existing.email ?? null) === nextEmail &&
+        (existing.photoURL ?? null) === nextPhoto
+      ) {
+        // Skip no-op write to save Firestore quota
+        return;
+      }
+      await updateDoc(ref, {
         displayName,
-        ...(email ? { email } : {}),
-        ...(photoURL ? { photoURL } : {}),
-        role: "user",
-        createdAt: serverTimestamp(),
+        email: nextEmail,
+        photoURL: nextPhoto,
         updatedAt: serverTimestamp(),
       });
-      return;
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, path);
     }
+  })();
 
-    const existing = snap.data() as {
-      displayName?: string;
-      email?: string | null;
-      photoURL?: string | null;
-    };
-    const nextEmail = email ?? null;
-    const nextPhoto = photoURL ?? null;
-    if (
-      existing.displayName === displayName &&
-      (existing.email ?? null) === nextEmail &&
-      (existing.photoURL ?? null) === nextPhoto
-    ) {
-      // Skip no-op write to save Firestore quota
-      return;
+  inFlightProfiles.set(uid, task);
+  try {
+    await task;
+  } finally {
+    if (inFlightProfiles.get(uid) === task) {
+      inFlightProfiles.delete(uid);
     }
-    await updateDoc(ref, {
-      displayName,
-      email: nextEmail,
-      photoURL: nextPhoto,
-      updatedAt: serverTimestamp(),
-    });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, path);
   }
 }
 

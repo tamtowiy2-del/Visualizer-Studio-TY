@@ -72,8 +72,10 @@ export function CloudSyncPanel({
     user,
     isBusy,
     authError,
+    profileError,
     signInWithGoogle,
     signOutUser,
+    retryProfileSync,
     clearAuthError,
   } = useFirebaseAuth();
   const [saving, setSaving] = useState(false);
@@ -82,7 +84,7 @@ export function CloudSyncPanel({
   const [cloudName, setCloudName] = useState("");
 
   const uid = user?.uid ?? null;
-  const displayedError = localError ?? cloudSyncError ?? authError;
+  const displayedError = localError ?? profileError ?? cloudSyncError ?? authError;
 
   const handleSaveCloud = async () => {
     if (!uid || !profileReady) return;
@@ -215,40 +217,76 @@ export function CloudSyncPanel({
             </div>
           </div>
 
-          <div className="flex items-center justify-between gap-2 rounded-md border border-emerald-500/25 bg-emerald-500/10 px-2 py-1.5">
+          <div
+            className={`flex items-center justify-between gap-2 rounded-md border px-2 py-1.5 ${
+              profileError
+                ? "border-amber-500/35 bg-amber-500/10"
+                : "border-emerald-500/25 bg-emerald-500/10"
+            }`}
+          >
             <div className="min-w-0">
-              <div className="flex items-center gap-1 text-[10px] font-semibold text-emerald-300">
-                {cloudSyncStatus === "syncing" || !profileReady ? (
+              <div
+                className={`flex items-center gap-1 text-[10px] font-semibold ${
+                  profileError ? "text-amber-300" : "text-emerald-300"
+                }`}
+              >
+                {cloudSyncStatus === "syncing" || (!profileReady && !profileError) ? (
                   <Loader2 className="h-2.5 w-2.5 animate-spin" />
+                ) : profileError ? (
+                  <CloudOff className="h-2.5 w-2.5" />
                 ) : (
                   <CheckCircle2 className="h-2.5 w-2.5" />
                 )}
                 <span>
-                  {!profileReady
-                    ? "Menyiapkan Cloud..."
-                    : cloudSyncStatus === "syncing"
-                      ? "Menyinkronkan..."
-                      : "Sinkron Otomatis Aktif"}
+                  {profileError
+                    ? "Koneksi Cloud Tertunda"
+                    : !profileReady
+                      ? "Menyiapkan Cloud..."
+                      : cloudSyncStatus === "syncing"
+                        ? "Menyinkronkan..."
+                        : "Sinkron Otomatis Aktif"}
                 </span>
               </div>
-              <div className="truncate text-[9px] text-emerald-200/75">
-                {lastCloudSyncAt
-                  ? `Terakhir: ${new Date(lastCloudSyncAt).toLocaleTimeString("id-ID", {
-                      hour: "2-digit",
-                      minute: "2-digit",
-                    })}${lastCloudOrigin ? ` · ${lastCloudOrigin}` : ""}`
-                  : "AI Studio ↔ Netlify via Firestore"}
+              <div
+                className={`truncate text-[9px] ${
+                  profileError ? "text-amber-200/80" : "text-emerald-200/75"
+                }`}
+              >
+                {profileError
+                  ? "Login Google aktif · gagal baca profil"
+                  : lastCloudSyncAt
+                    ? `Terakhir: ${new Date(lastCloudSyncAt).toLocaleTimeString("id-ID", {
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })}${lastCloudOrigin ? ` · ${lastCloudOrigin}` : ""}`
+                    : "AI Studio ↔ Netlify via Firestore"}
               </div>
             </div>
-            <button
-              type="button"
-              disabled={!profileReady || manualSyncing}
-              onClick={() => void handleManualSync()}
-              className="inline-flex h-6 shrink-0 items-center gap-1 rounded border border-emerald-500/35 bg-zinc-950/60 px-2 text-[10px] font-medium text-emerald-200 hover:bg-emerald-500/20 disabled:opacity-50"
-            >
-              <RefreshCw className={`h-2.5 w-2.5 ${manualSyncing ? "animate-spin" : ""}`} />
-              <span>Sync Sekarang</span>
-            </button>
+            {profileError ? (
+              <button
+                type="button"
+                data-testid="firebase-retry-btn"
+                disabled={isBusy}
+                onClick={() => {
+                  setLocalError(null);
+                  void retryProfileSync();
+                }}
+                className="inline-flex h-6 shrink-0 items-center gap-1 rounded border border-amber-500/40 bg-zinc-950/60 px-2 text-[10px] font-medium text-amber-200 hover:bg-amber-500/20 disabled:opacity-50"
+              >
+                <RefreshCw className={`h-2.5 w-2.5 ${isBusy ? "animate-spin" : ""}`} />
+                <span>Coba Lagi</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={!profileReady || manualSyncing}
+                onClick={() => void handleManualSync()}
+                className="inline-flex h-6 shrink-0 items-center gap-1 rounded border border-emerald-500/35 bg-zinc-950/60 px-2 text-[10px] font-medium text-emerald-200 hover:bg-emerald-500/20 disabled:opacity-50"
+              >
+                <RefreshCw className={`h-2.5 w-2.5 ${manualSyncing ? "animate-spin" : ""}`} />
+                <span>Sync Sekarang</span>
+              </button>
+            )}
           </div>
 
           <div className="flex gap-1.5">
