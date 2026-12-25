@@ -11,6 +11,7 @@ import {
   Maximize2,
   Minimize2,
   Music2,
+  Package,
   Play,
   Plus,
   Save,
@@ -55,6 +56,7 @@ interface TopBarProps {
   onToggleFullscreen: () => void;
   onOpenGuide: () => void;
   onOpenExport: () => void;
+  onOpenContentPackage?: () => void;
   includeAudioInProject?: boolean;
   onToggleIncludeAudio?: (include: boolean) => void;
   audioFileName?: string | null;
@@ -68,6 +70,12 @@ interface TopBarProps {
   cloudBgImageName?: string | null;
   cloudBgVideoName?: string | null;
   cloudLogoName?: string | null;
+  cloudProjects?: CloudProjectRecord[];
+  cloudSyncStatus?: "idle" | "syncing" | "synced" | "error";
+  lastCloudSyncAt?: number | null;
+  lastCloudOrigin?: string | null;
+  cloudSyncError?: string | null;
+  onSyncCloudNow?: () => Promise<void>;
   onOpenCloudProject?: (project: CloudProjectRecord) => void;
   onCloudNotify?: (msg: string) => void;
 }
@@ -104,6 +112,7 @@ export function TopBar({
   onToggleFullscreen,
   onOpenGuide,
   onOpenExport,
+  onOpenContentPackage,
   includeAudioInProject = false,
   onToggleIncludeAudio,
   audioFileName = null,
@@ -117,6 +126,12 @@ export function TopBar({
   cloudBgImageName = null,
   cloudBgVideoName = null,
   cloudLogoName = null,
+  cloudProjects = [],
+  cloudSyncStatus = "idle",
+  lastCloudSyncAt = null,
+  lastCloudOrigin = null,
+  cloudSyncError = null,
+  onSyncCloudNow,
   onOpenCloudProject,
   onCloudNotify,
 }: TopBarProps) {
@@ -317,7 +332,12 @@ export function TopBar({
                   bgImageName={cloudBgImageName}
                   bgVideoName={cloudBgVideoName}
                   logoName={cloudLogoName}
-                  isPopoverOpen={libraryOpen}
+                  cloudProjects={cloudProjects}
+                  cloudSyncStatus={cloudSyncStatus}
+                  lastCloudSyncAt={lastCloudSyncAt}
+                  lastCloudOrigin={lastCloudOrigin}
+                  cloudSyncError={cloudSyncError}
+                  onSyncNow={onSyncCloudNow ?? (async () => {})}
                   onOpenCloudProject={(proj) => {
                     onOpenCloudProject(proj);
                     setLibraryOpen(false);
@@ -638,6 +658,21 @@ export function TopBar({
             <Maximize2 className="h-3.5 w-3.5" />
           )}
         </button>
+
+        {/* Content Package Export (ZIP) */}
+        {onOpenContentPackage && (
+          <button
+            type="button"
+            data-testid="open-content-package-btn"
+            title="Export seluruh materi rilis ke dalam satu paket ZIP"
+            aria-label="Buka Content Package Export"
+            onClick={onOpenContentPackage}
+            className="inline-flex h-8.5 items-center gap-1.5 whitespace-nowrap rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 text-xs font-medium text-amber-200 transition-colors hover:border-amber-400/70 hover:bg-amber-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+          >
+            <Package className="h-3.5 w-3.5 text-amber-400" />
+            <span className="hidden md:inline">Paket ZIP</span>
+          </button>
+        )}
 
         {/* Primary Action: Export Video (MP4) */}
         <button

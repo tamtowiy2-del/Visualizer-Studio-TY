@@ -111,6 +111,10 @@ export class VisualizerRenderer {
     this.preloadPresetImages();
   }
 
+  public getPresetImages(): Map<string, HTMLImageElement> {
+    return this.presetImageCache;
+  }
+
   private preloadPresetImages(): void {
     if (typeof Image === "undefined") return;
     for (const preset of BG_PRESETS) {

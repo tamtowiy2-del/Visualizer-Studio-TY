@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { StudioAudioEngine } from "./audio/audioEngine";
 import { VisualizerRenderer } from "./canvas/renderVisualizer";
+import { ContentPackageModal } from "./components/ContentPackageModal";
 import { ControlSidebar } from "./components/ControlSidebar";
 import { ExportModal } from "./components/ExportModal";
 import { FullscreenGate } from "./components/FullscreenGate";
@@ -53,7 +54,22 @@ import {
   type StudioProjectFilePayload,
 } from "./utils/projectAudio";
 import { applyBrandingConfig, extractBrandingConfig } from "./utils/brandingPresets";
-import type { CloudProjectRecord } from "./utils/cloudSync";
+import { useFirebaseAuth } from "./contexts/FirebaseContext";
+import {
+  computeSessionSyncHash,
+  createSyncClientId,
+  deleteCloudBrandingPreset,
+  deleteCloudProject,
+  detectSourceOrigin,
+  saveCloudBrandingPreset,
+  saveCloudProject,
+  saveCloudSession,
+  subscribeCloudBrandingPresets,
+  subscribeCloudProjects,
+  subscribeCloudSession,
+  type CloudBrandingPresetRecord,
+  type CloudProjectRecord,
+} from "./utils/cloudSync";
 import { formatTime } from "./utils/lrc";
 import { MAX_TRIM_FADE_SEC, resolveTrimRange } from "./utils/audioTrim";
 import {
@@ -96,20 +112,35 @@ import {
   getExportDimensions,
 } from "./utils/visualizerMath";
 import { TAB_RESET_LABELS, resetTabState } from "./utils/tabReset";
+import {
+  computeProjectRenderSignature,
+  type RenderedVideoArtifact,
+} from "./utils/contentPackage";
 
 const STORAGE_KEY = "ty-visualizer-studio-v2";
 
-function sanitizeStudioState(raw: unknown): StudioState {
+function sanitizeStudioState(
+  raw: unknown,
+  options?: {
+    keepCustomBgImage?: boolean;
+    keepCustomBgVideo?: boolean;
+    fallbackBgPreset?: StudioState["bgPreset"];
+  },
+): StudioState {
   if (!raw || typeof raw !== "object") return DEFAULT_STUDIO_STATE;
   const parsed = raw as Partial<StudioState>;
+  const fallbackBg = options?.fallbackBgPreset ?? DEFAULT_STUDIO_STATE.bgPreset;
+  let nextBgPreset = parsed.bgPreset ?? fallbackBg;
+  if (parsed.bgPreset === "custom_image" && !options?.keepCustomBgImage) {
+    nextBgPreset = fallbackBg;
+  } else if (parsed.bgPreset === "custom_video" && !options?.keepCustomBgVideo) {
+    nextBgPreset = fallbackBg;
+  }
   return {
     ...DEFAULT_STUDIO_STATE,
     ...parsed,
-    // Guard against stale blob/custom media presets on fresh reload
-    bgPreset:
-      parsed.bgPreset === "custom_image" || parsed.bgPreset === "custom_video"
-        ? DEFAULT_STUDIO_STATE.bgPreset
-        : (parsed.bgPreset ?? DEFAULT_STUDIO_STATE.bgPreset),
+    // Preserve custom media preset whenever the backing image/video is actually available
+    bgPreset: nextBgPreset,
     // Upgrade legacy default artist name automatically
     artistName:
       parsed.artistName === "Aruna Akustik"
@@ -250,7 +281,45 @@ function chooseSupportedVideoFormat(): { mimeType: string; ext: "mp4" | "webm"; 
   return { mimeType: "", ext: "webm", isNativeMp4: false };
 }
 
+function mergeBrandingPresets(
+  localList: SavedBrandingPreset[],
+  cloudList: CloudBrandingPresetRecord[],
+): SavedBrandingPreset[] {
+  const byId = new Map<string, SavedBrandingPreset>();
+  for (const item of localList) {
+    byId.set(item.id, item);
+  }
+  for (const cloud of cloudList) {
+    const existing = byId.get(cloud.id);
+    if (!existing || cloud.updatedAtMs > existing.updatedAt) {
+      byId.set(cloud.id, {
+        id: cloud.id,
+        name: cloud.name,
+        createdAt: existing?.createdAt ?? cloud.createdAtMs,
+        updatedAt: cloud.updatedAtMs,
+        config: cloud.config,
+        hasLogo: existing?.hasLogo ?? false,
+        logoName: cloud.logoName ?? existing?.logoName ?? null,
+      });
+    }
+  }
+  return Array.from(byId.values()).sort((a, b) => b.updatedAt - a.updatedAt);
+}
+
+function formatCloudSyncError(err: unknown): string {
+  const raw = err instanceof Error ? err.message : String(err);
+  if (raw.includes("Quota exceeded")) {
+    return "Kuota harian Firestore tercapai (reset tengah malam waktu Pasifik). Data lokal tetap aman.";
+  }
+  if (raw.includes("permission-denied") || raw.includes("insufficient permissions")) {
+    return "Akses cloud ditolak. Pastikan login dengan akun Google yang terverifikasi.";
+  }
+  return "Sinkronisasi cloud tertunda. Penyimpanan lokal browser tetap aktif.";
+}
+
 export default function App() {
+  const { authReady, profileReady, user } = useFirebaseAuth();
+  const cloudUid = user?.uid ?? null;
   const [state, setState] = useState<StudioState>(() => loadSavedState());
   const [activeTab, setActiveTab] = useState<SidebarTab>("visual");
 
@@ -333,6 +402,12 @@ export default function App() {
   const [batchEnabled, setBatchEnabled] = useState<boolean>(false);
   const [batchRatios, setBatchRatios] = useState<AspectRatio[]>(["16:9", "9:16", "1:1"]);
   const [batchItems, setBatchItems] = useState<BatchExportItem[]>([]);
+  const [packageOpen, setPackageOpen] = useState<boolean>(false);
+  const [renderedVideos, setRenderedVideos] = useState<
+    Partial<Record<AspectRatio, RenderedVideoArtifact>>
+  >({});
+  const [packageRenderRatio, setPackageRenderRatio] = useState<AspectRatio | null>(null);
+  const [packageRenderPercent, setPackageRenderPercent] = useState<number>(0);
   const videoFormatSupport = useMemo(() => chooseSupportedVideoFormat(), []);
   const fastExportSupported = useMemo(() => isFastWebCodecsSupported(), []);
 
@@ -346,6 +421,14 @@ export default function App() {
   const [storageQuotaBytes, setStorageQuotaBytes] = useState<number | null>(null);
   const [storageUsageBytes, setStorageUsageBytes] = useState<number | null>(null);
   const [audioAlreadyDeduplicated, setAudioAlreadyDeduplicated] = useState<boolean>(false);
+
+  // Firebase Cloud Sync live state
+  const [cloudProjects, setCloudProjects] = useState<CloudProjectRecord[]>([]);
+  const [cloudSyncStatus, setCloudSyncStatus] = useState<"idle" | "syncing" | "synced" | "error">("idle");
+  const [lastCloudSyncAt, setLastCloudSyncAt] = useState<number | null>(null);
+  const [lastCloudOrigin, setLastCloudOrigin] = useState<string | null>(null);
+  const [cloudSyncError, setCloudSyncError] = useState<string | null>(null);
+  const [initialCloudSessionReady, setInitialCloudSessionReady] = useState<boolean>(false);
 
   // Toast notice
   const [toast, setToast] = useState<string | null>(null);
@@ -367,6 +450,18 @@ export default function App() {
   const batchCancelRef = useRef<boolean>(false);
   const pendingRelinkDurationRef = useRef<number | null>(null);
   const objectUrlsRef = useRef<string[]>([]);
+
+  // Cloud sync echo-guard & live refs (keeps listeners subscribed once without stale closures)
+  const clientIdRef = useRef<string>(createSyncClientId());
+  const lastSyncedSessionHashRef = useRef<string>("");
+  const lastRemoteSessionMsRef = useRef<number>(0);
+  const localBrandingPresetsRef = useRef<SavedBrandingPreset[]>([]);
+  const cloudBrandingMapRef = useRef<Map<string, CloudBrandingPresetRecord>>(new Map());
+  const rawLyricsTextRef = useRef<string>(rawLyricsText);
+  const audioNameRef = useRef<string>(audioName);
+  const bgImageNameRef = useRef<string>(bgImageName);
+  const bgVideoNameRef = useRef<string>(bgVideoName);
+  const logoNameRef = useRef<string>(logoName);
 
   const stateRef = useRef<StudioState>(state);
   const showOpeningRef = useRef<boolean>(showOpening);
@@ -399,6 +494,26 @@ export default function App() {
   useEffect(() => {
     audioFileRef.current = audioFile;
   }, [audioFile]);
+
+  useEffect(() => {
+    rawLyricsTextRef.current = rawLyricsText;
+  }, [rawLyricsText]);
+
+  useEffect(() => {
+    audioNameRef.current = audioName;
+  }, [audioName]);
+
+  useEffect(() => {
+    bgImageNameRef.current = bgImageName;
+  }, [bgImageName]);
+
+  useEffect(() => {
+    bgVideoNameRef.current = bgVideoName;
+  }, [bgVideoName]);
+
+  useEffect(() => {
+    logoNameRef.current = logoName;
+  }, [logoName]);
 
   // Apply light/dark theme mode + 14-color accent palette across studio CSS tokens
   useEffect(() => {
@@ -725,17 +840,24 @@ export default function App() {
     (presetId: QuickPresetId) => {
       const preset = QUICK_PRESETS.find((p) => p.id === presetId);
       if (!preset) return;
-      setState((prev) => ({
-        ...prev,
-        ...preset.config,
-        // Keep active audio trim intact when switching visual presets
-        trimEnabled: prev.trimEnabled,
-        trimStart: prev.trimStart,
-        trimEnd: prev.trimEnd,
-        trimFadeInSec: prev.trimFadeInSec,
-        trimFadeOutSec: prev.trimFadeOutSec,
-        activePreset: presetId,
-      }));
+      setState((prev) => {
+        const keepCustomBg =
+          (prev.bgPreset === "custom_image" && Boolean(bgImageRef.current)) ||
+          (prev.bgPreset === "custom_video" && Boolean(bgVideoRef.current));
+        return {
+          ...prev,
+          ...preset.config,
+          // Preserve user's uploaded background image/video when switching Quick Presets
+          bgPreset: keepCustomBg ? prev.bgPreset : (preset.config.bgPreset ?? prev.bgPreset),
+          // Keep active audio trim intact when switching visual presets
+          trimEnabled: prev.trimEnabled,
+          trimStart: prev.trimStart,
+          trimEnd: prev.trimEnd,
+          trimFadeInSec: prev.trimFadeInSec,
+          trimFadeOutSec: prev.trimFadeOutSec,
+          activePreset: presetId,
+        };
+      });
       showToast(`Preset "${preset.name}" diterapkan`);
     },
     [showToast]
@@ -872,20 +994,25 @@ export default function App() {
     }
   }, [rawLyricsText, showToast]);
 
-  const attachBgImage = useCallback((file: File, silent = false) => {
-    const url = registerUrl(URL.createObjectURL(file));
-    const img = new Image();
-    img.onload = () => {
-      bgImageRef.current = img;
-      bgImageFileRef.current = file;
-      setBgImageName(file.name);
-      if (!silent) {
-        setState((prev) => ({ ...prev, bgPreset: "custom_image" }));
-        showToast(`Background gambar dimuat: ${file.name}`);
-      }
-    };
-    img.src = url;
-  }, [showToast]);
+  const attachBgImage = useCallback(
+    (file: File, silent = false, forcePreset = false) => {
+      const url = registerUrl(URL.createObjectURL(file));
+      const img = new Image();
+      img.onload = () => {
+        bgImageRef.current = img;
+        bgImageFileRef.current = file;
+        setBgImageName(file.name);
+        if (!silent || forcePreset) {
+          setState((prev) => ({ ...prev, bgPreset: "custom_image" }));
+        }
+        if (!silent) {
+          showToast(`Background gambar dimuat: ${file.name}`);
+        }
+      };
+      img.src = url;
+    },
+    [showToast]
+  );
 
   const handleUploadBgImage = useCallback(
     (file: File) => {
@@ -895,25 +1022,30 @@ export default function App() {
     [attachBgImage]
   );
 
-  const attachBgVideo = useCallback((file: File, silent = false) => {
-    const url = registerUrl(URL.createObjectURL(file));
-    const video = document.createElement("video");
-    video.src = url;
-    video.loop = true;
-    video.muted = true;
-    video.playsInline = true;
-    video.onloadeddata = () => {
-      bgVideoRef.current = video;
-      bgVideoFileRef.current = file;
-      void video.play().catch(() => {});
-      setBgVideoName(file.name);
-      if (!silent) {
-        setState((prev) => ({ ...prev, bgPreset: "custom_video" }));
-        showToast(`Background video dimuat: ${file.name}`);
-      }
-    };
-    video.load();
-  }, [showToast]);
+  const attachBgVideo = useCallback(
+    (file: File, silent = false, forcePreset = false) => {
+      const url = registerUrl(URL.createObjectURL(file));
+      const video = document.createElement("video");
+      video.src = url;
+      video.loop = true;
+      video.muted = true;
+      video.playsInline = true;
+      video.onloadeddata = () => {
+        bgVideoRef.current = video;
+        bgVideoFileRef.current = file;
+        void video.play().catch(() => {});
+        setBgVideoName(file.name);
+        if (!silent || forcePreset) {
+          setState((prev) => ({ ...prev, bgPreset: "custom_video" }));
+        }
+        if (!silent) {
+          showToast(`Background video dimuat: ${file.name}`);
+        }
+      };
+      video.load();
+    },
+    [showToast]
+  );
 
   const handleUploadBgVideo = useCallback(
     (file: File) => {
@@ -995,7 +1127,10 @@ export default function App() {
         ]);
         if (cancelled) return;
         setSavedProjects(projects);
-        setBrandingPresets(savedBrandings);
+        localBrandingPresetsRef.current = savedBrandings;
+        setBrandingPresets(
+          mergeBrandingPresets(savedBrandings, Array.from(cloudBrandingMapRef.current.values())),
+        );
         if (savedOpeningSound) {
           setOpeningSoundFile(savedOpeningSound);
           setOpeningSoundName(savedOpeningSound.name);
@@ -1004,9 +1139,6 @@ export default function App() {
         if (snapshot) {
           setLastSavedAt(snapshot.updatedAt);
           setSaveStatus("saved");
-          if (snapshot.state) {
-            setState(sanitizeStudioState(snapshot.state));
-          }
 
           const [savedAudio, savedBgImg, savedBgVid, savedLogo] = await Promise.all([
             snapshot.mediaKeys?.audio ? loadMediaBlob("audio") : Promise.resolve(null),
@@ -1016,9 +1148,20 @@ export default function App() {
           ]);
           if (cancelled) return;
 
+          if (snapshot.state) {
+            setState(
+              sanitizeStudioState(snapshot.state, {
+                keepCustomBgImage: Boolean(savedBgImg),
+                keepCustomBgVideo: Boolean(savedBgVid),
+              }),
+            );
+          }
+
+          const wantCustomImg = snapshot.state?.bgPreset === "custom_image";
+          const wantCustomVid = snapshot.state?.bgPreset === "custom_video";
           if (savedAudio) attachAudioFile(savedAudio, { keepTitle: true, silent: true });
-          if (savedBgImg) attachBgImage(savedBgImg, true);
-          if (savedBgVid) attachBgVideo(savedBgVid, true);
+          if (savedBgImg) attachBgImage(savedBgImg, true, wantCustomImg);
+          if (savedBgVid) attachBgVideo(savedBgVid, true, wantCustomVid);
           if (savedLogo) attachLogo(savedLogo, true);
 
           if (savedAudio || savedBgImg || savedBgVid || savedLogo) {
@@ -1056,6 +1199,265 @@ export default function App() {
       // ignore
     }
   }, [rawLyricsText]);
+
+  // Live Firestore two-way subscriptions (AI Studio <-> Netlify), strictly gated by authReady & profileReady
+  useEffect(() => {
+    if (!authReady || !profileReady || !cloudUid) {
+      cloudBrandingMapRef.current = new Map();
+      setCloudProjects([]);
+      setCloudSyncStatus("idle");
+      setCloudSyncError(null);
+      setInitialCloudSessionReady(false);
+      lastSyncedSessionHashRef.current = "";
+      lastRemoteSessionMsRef.current = 0;
+      setBrandingPresets(localBrandingPresetsRef.current);
+      return;
+    }
+
+    setCloudSyncStatus("syncing");
+    setCloudSyncError(null);
+    setInitialCloudSessionReady(false);
+    let sessionInitialized = false;
+
+    const handleSubError = (err: unknown) => {
+      setCloudSyncStatus("error");
+      setCloudSyncError(formatCloudSyncError(err));
+    };
+
+    const unsubSession = subscribeCloudSession(
+      cloudUid,
+      (session, hasPendingWrites) => {
+        if (!sessionInitialized) {
+          sessionInitialized = true;
+          setInitialCloudSessionReady(true);
+        }
+        if (!session) {
+          setCloudSyncStatus("synced");
+          return;
+        }
+        if (hasPendingWrites) return;
+
+        setCloudSyncError(null);
+        setLastCloudSyncAt(session.updatedAtMs);
+        setLastCloudOrigin(session.sourceOrigin || "Cloud");
+        setCloudSyncStatus("synced");
+
+        const remoteHash = computeSessionSyncHash({
+          state: session.state,
+          rawLyricsText: session.rawLyricsText,
+          audioName: session.audioName,
+          audioSizeBytes: session.audioSizeBytes,
+          bgImageName: session.bgImageName,
+          bgVideoName: session.bgVideoName,
+          logoName: session.logoName,
+        });
+
+        if (
+          session.clientId !== clientIdRef.current &&
+          session.clientUpdatedAtMs > lastRemoteSessionMsRef.current
+        ) {
+          const localHash = computeSessionSyncHash({
+            state: stateRef.current,
+            rawLyricsText: rawLyricsTextRef.current,
+            audioName: audioNameRef.current || null,
+            audioSizeBytes: audioFileRef.current?.size ?? 0,
+            bgImageName: bgImageNameRef.current || null,
+            bgVideoName: bgVideoNameRef.current || null,
+            logoName: logoNameRef.current || null,
+          });
+          lastRemoteSessionMsRef.current = session.clientUpdatedAtMs;
+          // Record remote hash BEFORE hydrating state so auto-push never echoes it back
+          lastSyncedSessionHashRef.current = remoteHash;
+          if (remoteHash !== localHash) {
+            setState((prev) => {
+              const hasLocalBgImg = Boolean(bgImageRef.current);
+              const hasLocalBgVid = Boolean(bgVideoRef.current);
+              const localUsesCustom =
+                (prev.bgPreset === "custom_image" && hasLocalBgImg) ||
+                (prev.bgPreset === "custom_video" && hasLocalBgVid);
+              const sanitized = sanitizeStudioState(session.state, {
+                keepCustomBgImage: hasLocalBgImg,
+                keepCustomBgVideo: hasLocalBgVid,
+                fallbackBgPreset: prev.bgPreset,
+              });
+              // Guard against stale remote default gradient overwriting an active local custom background
+              const protectCustomBg =
+                localUsesCustom &&
+                session.state?.bgPreset === DEFAULT_STUDIO_STATE.bgPreset;
+              return {
+                ...prev,
+                ...sanitized,
+                bgPreset: protectCustomBg ? prev.bgPreset : sanitized.bgPreset,
+              };
+            });
+            if (typeof session.rawLyricsText === "string") {
+              setRawLyricsText(session.rawLyricsText);
+              setLyrics(
+                session.rawLyricsText.trim()
+                  ? hasLrcTimestamps(session.rawLyricsText)
+                    ? parseLrc(session.rawLyricsText)
+                    : plainTextToDraftLyrics(session.rawLyricsText, 5)
+                  : [],
+              );
+            }
+            showToast(`Sesi disinkronkan otomatis dari ${session.sourceOrigin || "Cloud"}`);
+          }
+        } else {
+          if (session.clientUpdatedAtMs > lastRemoteSessionMsRef.current) {
+            lastRemoteSessionMsRef.current = session.clientUpdatedAtMs;
+          }
+          if (!lastSyncedSessionHashRef.current) {
+            lastSyncedSessionHashRef.current = remoteHash;
+          }
+        }
+      },
+      (err) => {
+        if (!sessionInitialized) {
+          sessionInitialized = true;
+          setInitialCloudSessionReady(true);
+        }
+        handleSubError(err);
+      },
+    );
+
+    const unsubProjects = subscribeCloudProjects(
+      cloudUid,
+      (rows) => {
+        setCloudProjects(rows);
+      },
+      handleSubError,
+    );
+
+    const unsubBranding = subscribeCloudBrandingPresets(
+      cloudUid,
+      (rows) => {
+        const nextMap = new Map<string, CloudBrandingPresetRecord>();
+        for (const r of rows) nextMap.set(r.id, r);
+        cloudBrandingMapRef.current = nextMap;
+        setBrandingPresets(mergeBrandingPresets(localBrandingPresetsRef.current, rows));
+      },
+      handleSubError,
+    );
+
+    return () => {
+      unsubSession();
+      unsubProjects();
+      unsubBranding();
+    };
+  }, [authReady, profileReady, cloudUid, showToast]);
+
+  // Debounced (>= 2s) automatic CloudSession sync with content-hash no-op guard
+  useEffect(() => {
+    if (
+      !authReady ||
+      !profileReady ||
+      !cloudUid ||
+      !hasHydratedRef.current ||
+      !initialCloudSessionReady
+    ) {
+      return;
+    }
+
+    const audioSizeBytes = audioFile?.size ?? 0;
+    const nextHash = computeSessionSyncHash({
+      state,
+      rawLyricsText,
+      audioName: audioName || null,
+      audioSizeBytes,
+      bgImageName: bgImageName || null,
+      bgVideoName: bgVideoName || null,
+      logoName: logoName || null,
+    });
+
+    if (nextHash === lastSyncedSessionHashRef.current) return;
+
+    const timer = window.setTimeout(() => {
+      setCloudSyncStatus("syncing");
+      const nowMs = Date.now();
+      const origin = detectSourceOrigin();
+      void saveCloudSession(cloudUid, {
+        state,
+        rawLyricsText,
+        audioName: audioName || null,
+        audioSizeBytes,
+        bgImageName: bgImageName || null,
+        bgVideoName: bgVideoName || null,
+        logoName: logoName || null,
+        clientId: clientIdRef.current,
+        sourceOrigin: origin,
+        clientUpdatedAtMs: nowMs,
+      })
+        .then((saved) => {
+          lastSyncedSessionHashRef.current = nextHash;
+          lastRemoteSessionMsRef.current = Math.max(
+            lastRemoteSessionMsRef.current,
+            saved.clientUpdatedAtMs,
+          );
+          setLastCloudSyncAt(saved.updatedAtMs);
+          setLastCloudOrigin(origin);
+          setCloudSyncStatus("synced");
+          setCloudSyncError(null);
+        })
+        .catch((err) => {
+          setCloudSyncStatus("error");
+          setCloudSyncError(formatCloudSyncError(err));
+        });
+    }, 2000);
+
+    return () => window.clearTimeout(timer);
+  }, [
+    authReady,
+    profileReady,
+    cloudUid,
+    initialCloudSessionReady,
+    state,
+    rawLyricsText,
+    audioName,
+    audioFile,
+    bgImageName,
+    bgVideoName,
+    logoName,
+  ]);
+
+  const handleSyncCloudNow = useCallback(async () => {
+    if (!authReady || !profileReady || !cloudUid) return;
+    setCloudSyncStatus("syncing");
+    const origin = detectSourceOrigin();
+    const audioSizeBytes = audioFileRef.current?.size ?? 0;
+    const payload = {
+      state: stateRef.current,
+      rawLyricsText: rawLyricsTextRef.current,
+      audioName: audioNameRef.current || null,
+      audioSizeBytes,
+      bgImageName: bgImageNameRef.current || null,
+      bgVideoName: bgVideoNameRef.current || null,
+      logoName: logoNameRef.current || null,
+    };
+    const nextHash = computeSessionSyncHash(payload);
+    const nowMs = Date.now();
+    try {
+      const saved = await saveCloudSession(cloudUid, {
+        ...payload,
+        clientId: clientIdRef.current,
+        sourceOrigin: origin,
+        clientUpdatedAtMs: nowMs,
+      });
+      lastSyncedSessionHashRef.current = nextHash;
+      lastRemoteSessionMsRef.current = Math.max(
+        lastRemoteSessionMsRef.current,
+        saved.clientUpdatedAtMs,
+      );
+      setLastCloudSyncAt(saved.updatedAtMs);
+      setLastCloudOrigin(origin);
+      setCloudSyncStatus("synced");
+      setCloudSyncError(null);
+      showToast("Sesi berhasil disinkronkan ke Cloud Firebase");
+    } catch (err) {
+      setCloudSyncStatus("error");
+      setCloudSyncError(formatCloudSyncError(err));
+      throw err;
+    }
+  }, [authReady, profileReady, cloudUid, showToast]);
 
   // Playback handlers
   const handleTogglePlay = useCallback(async () => {
@@ -1442,6 +1844,22 @@ export default function App() {
         const list = await listNamedLibraryProjects();
         setSavedProjects(list);
         void refreshProjectStorageInfo();
+        if (authReady && profileReady && cloudUid) {
+          void saveCloudProject(cloudUid, {
+            id: saved.id,
+            name: saved.name,
+            state: saved.state,
+            rawLyricsText,
+            audioName: saved.audioName,
+            audioSizeBytes: saved.audioMeta?.size ?? activeAudio?.size ?? 0,
+            audioAssetId: saved.audioAssetId,
+            bgImageName: saved.bgImageName,
+            bgVideoName: saved.bgVideoName,
+            logoName: saved.logoName,
+          }).catch((err) => {
+            setCloudSyncError(formatCloudSyncError(err));
+          });
+        }
         if (includeAudioInProject && activeAudio) {
           showToast(
             saved.audioDeduplicated
@@ -1462,7 +1880,7 @@ export default function App() {
         );
       }
     },
-    [includeAudioInProject, rawLyricsText, refreshProjectStorageInfo, showToast]
+    [authReady, profileReady, cloudUid, includeAudioInProject, rawLyricsText, refreshProjectStorageInfo, showToast]
   );
 
   const handleOpenNamedProject = useCallback(
@@ -1473,7 +1891,16 @@ export default function App() {
           showToast("Proyek tidak ditemukan");
           return;
         }
-        setState((prev) => ({ ...prev, ...sanitizeStudioState(loaded.summary.state) }));
+        const wantCustomImg = loaded.summary.state?.bgPreset === "custom_image";
+        const wantCustomVid = loaded.summary.state?.bgPreset === "custom_video";
+        setState((prev) => ({
+          ...prev,
+          ...sanitizeStudioState(loaded.summary.state, {
+            keepCustomBgImage: Boolean(loaded.files.bgImage) || (wantCustomImg && Boolean(bgImageRef.current)),
+            keepCustomBgVideo: Boolean(loaded.files.bgVideo) || (wantCustomVid && Boolean(bgVideoRef.current)),
+            fallbackBgPreset: prev.bgPreset,
+          }),
+        }));
         if (typeof loaded.summary.rawLyricsText === "string") {
           setRawLyricsText(loaded.summary.rawLyricsText);
           setLyrics(
@@ -1483,11 +1910,11 @@ export default function App() {
           );
         }
         if (loaded.files.bgImage) {
-          attachBgImage(loaded.files.bgImage, true);
+          attachBgImage(loaded.files.bgImage, true, wantCustomImg);
           void saveMediaBlob("bgImage", loaded.files.bgImage, loaded.files.bgImage.name).catch(() => {});
         }
         if (loaded.files.bgVideo) {
-          attachBgVideo(loaded.files.bgVideo, true);
+          attachBgVideo(loaded.files.bgVideo, true, wantCustomVid);
           void saveMediaBlob("bgVideo", loaded.files.bgVideo, loaded.files.bgVideo.name).catch(() => {});
         }
         if (loaded.files.logo) {
@@ -1539,14 +1966,26 @@ export default function App() {
       const list = await listNamedLibraryProjects();
       setSavedProjects(list);
       void refreshProjectStorageInfo();
+      if (authReady && profileReady && cloudUid) {
+        void deleteCloudProject(cloudUid, id).catch((err) => {
+          setCloudSyncError(formatCloudSyncError(err));
+        });
+      }
       showToast("Proyek dihapus dari penyimpanan browser");
     },
-    [refreshProjectStorageInfo, showToast]
+    [authReady, profileReady, cloudUid, refreshProjectStorageInfo, showToast]
   );
 
   const handleOpenCloudProject = useCallback(
     (project: CloudProjectRecord) => {
-      setState((prev) => ({ ...prev, ...sanitizeStudioState(project.state) }));
+      setState((prev) => ({
+        ...prev,
+        ...sanitizeStudioState(project.state, {
+          keepCustomBgImage: Boolean(bgImageRef.current),
+          keepCustomBgVideo: Boolean(bgVideoRef.current),
+          fallbackBgPreset: prev.bgPreset,
+        }),
+      }));
       if (typeof project.rawLyricsText === "string") {
         setRawLyricsText(project.rawLyricsText);
         setLyrics(
@@ -1598,50 +2037,83 @@ export default function App() {
   const handleSaveBrandingPreset = useCallback(
     async (name: string): Promise<boolean> => {
       const config = extractBrandingConfig(stateRef.current);
-      await saveBrandingPreset({
+      const saved = await saveBrandingPreset({
         name,
         config,
         logoFile: logoFileRef.current,
       });
       const list = await listBrandingPresets();
-      setBrandingPresets(list);
+      localBrandingPresetsRef.current = list;
+      setBrandingPresets(
+        mergeBrandingPresets(list, Array.from(cloudBrandingMapRef.current.values())),
+      );
+      if (authReady && profileReady && cloudUid) {
+        void saveCloudBrandingPreset(cloudUid, {
+          id: saved.id,
+          name: saved.name,
+          config: saved.config,
+          logoName: saved.logoName,
+        }).catch((err) => {
+          setCloudSyncError(formatCloudSyncError(err));
+        });
+      }
       showToast(`Preset branding "${name}" tersimpan`);
       return true;
     },
-    [showToast]
+    [authReady, profileReady, cloudUid, showToast]
   );
 
   const handleOverwriteBrandingPreset = useCallback(
     async (id: string, name: string): Promise<void> => {
       const config = extractBrandingConfig(stateRef.current);
-      await saveBrandingPreset({
+      const saved = await saveBrandingPreset({
         id,
         name,
         config,
         logoFile: logoFileRef.current,
       });
       const list = await listBrandingPresets();
-      setBrandingPresets(list);
+      localBrandingPresetsRef.current = list;
+      setBrandingPresets(
+        mergeBrandingPresets(list, Array.from(cloudBrandingMapRef.current.values())),
+      );
+      if (authReady && profileReady && cloudUid) {
+        void saveCloudBrandingPreset(cloudUid, {
+          id: saved.id,
+          name: saved.name,
+          config: saved.config,
+          logoName: saved.logoName,
+        }).catch((err) => {
+          setCloudSyncError(formatCloudSyncError(err));
+        });
+      }
       showToast(`Preset branding "${name}" diperbarui`);
     },
-    [showToast]
+    [authReady, profileReady, cloudUid, showToast]
   );
 
   const handleApplyBrandingPreset = useCallback(
     async (id: string): Promise<void> => {
       const loaded = await loadBrandingPreset(id);
-      if (!loaded) {
-        showToast("Preset branding tidak ditemukan");
+      if (loaded) {
+        setState((prev) => applyBrandingConfig(prev, loaded.summary.config));
+        if (loaded.logoFile) {
+          attachLogo(loaded.logoFile, true);
+          void saveMediaBlob("logo", loaded.logoFile, loaded.logoFile.name).catch(() => {});
+        } else {
+          handleClearLogo();
+        }
+        showToast(`Branding "${loaded.summary.name}" diterapkan`);
         return;
       }
-      setState((prev) => applyBrandingConfig(prev, loaded.summary.config));
-      if (loaded.logoFile) {
-        attachLogo(loaded.logoFile, true);
-        void saveMediaBlob("logo", loaded.logoFile, loaded.logoFile.name).catch(() => {});
-      } else {
-        handleClearLogo();
+
+      const cloudPreset = cloudBrandingMapRef.current.get(id);
+      if (cloudPreset) {
+        setState((prev) => applyBrandingConfig(prev, cloudPreset.config));
+        showToast(`Branding "${cloudPreset.name}" diterapkan dari Cloud`);
+        return;
       }
-      showToast(`Branding "${loaded.summary.name}" diterapkan`);
+      showToast("Preset branding tidak ditemukan");
     },
     [attachLogo, handleClearLogo, showToast]
   );
@@ -1650,10 +2122,19 @@ export default function App() {
     async (id: string): Promise<void> => {
       await deleteBrandingPreset(id);
       const list = await listBrandingPresets();
-      setBrandingPresets(list);
+      localBrandingPresetsRef.current = list;
+      if (authReady && profileReady && cloudUid) {
+        cloudBrandingMapRef.current.delete(id);
+        void deleteCloudBrandingPreset(cloudUid, id).catch((err) => {
+          setCloudSyncError(formatCloudSyncError(err));
+        });
+      }
+      setBrandingPresets(
+        mergeBrandingPresets(list, Array.from(cloudBrandingMapRef.current.values())),
+      );
       showToast("Preset branding dihapus");
     },
-    [showToast]
+    [authReady, profileReady, cloudUid, showToast]
   );
 
   const handleClearBrowserData = useCallback(async () => {
@@ -1661,7 +2142,10 @@ export default function App() {
     window.localStorage.removeItem(STORAGE_KEY);
     window.localStorage.removeItem(`${STORAGE_KEY}-lyrics`);
     setSavedProjects([]);
-    setBrandingPresets([]);
+    localBrandingPresetsRef.current = [];
+    setBrandingPresets(
+      mergeBrandingPresets([], Array.from(cloudBrandingMapRef.current.values())),
+    );
     setAudioAlreadyDeduplicated(false);
     setMissingAudioNotice(null);
     setLastSavedAt(null);
@@ -1686,12 +2170,11 @@ export default function App() {
         if (raw.state && typeof raw.state === "object") {
           setState((prev) => ({
             ...prev,
-            ...sanitizeStudioState(raw.state),
-            bgPreset:
-              raw.state?.bgPreset === "custom_image" ||
-              raw.state?.bgPreset === "custom_video"
-                ? prev.bgPreset
-                : (raw.state?.bgPreset ?? prev.bgPreset),
+            ...sanitizeStudioState(raw.state, {
+              keepCustomBgImage: Boolean(bgImageRef.current),
+              keepCustomBgVideo: Boolean(bgVideoRef.current),
+              fallbackBgPreset: prev.bgPreset,
+            }),
           }));
         }
         if (typeof raw.rawLyricsText === "string") {
@@ -1963,6 +2446,37 @@ export default function App() {
         );
         const clipSuffix = activeTrim.isTrimmed ? "-clip" : "";
         const finalFilename = `${slug}-${exportSettingsRef.current.resolution}${clipSuffix}.${format.ext}`;
+        const dims = getExportDimensions(
+          stateRef.current.aspectRatio,
+          exportSettingsRef.current.resolution,
+        );
+        const sig = computeProjectRenderSignature({
+          state: stateRef.current,
+          rawLyricsText: rawLyricsTextRef.current,
+          audioName: audioFileRef.current?.name ?? "",
+          audioSizeBytes: audioFileRef.current?.size ?? 0,
+          audioLastModified: audioFileRef.current?.lastModified ?? 0,
+          bgImageName: bgImageFileRef.current?.name ?? "",
+          bgVideoName: bgVideoFileRef.current?.name ?? "",
+          logoName: logoFileRef.current?.name ?? "",
+          resolution: exportSettingsRef.current.resolution,
+          fps: exportSettingsRef.current.fps,
+        });
+        setRenderedVideos((prev) => ({
+          ...prev,
+          [stateRef.current.aspectRatio]: {
+            aspectRatio: stateRef.current.aspectRatio,
+            blob: fixedBlob,
+            filename: finalFilename,
+            durationSec: durationMs / 1000,
+            width: dims.width,
+            height: dims.height,
+            fps: exportSettingsRef.current.fps,
+            extension: format.ext,
+            signature: sig,
+            renderedAt: Date.now(),
+          },
+        }));
         setDownloadBlob(fixedBlob);
         setRecordedDuration(durationMs / 1000);
         setDownloadUrl(url);
@@ -2048,7 +2562,7 @@ export default function App() {
           bgImageEl: bgImageRef.current,
           bgVideoEl: bgVideoRef.current,
           logoImageEl: logoImageRef.current ?? defaultLogoImageRef.current,
-          presetBgImages: new Map(),
+          presetBgImages: rendererRef.current?.getPresetImages() ?? new Map(),
           trim: trimRange.isTrimmed
             ? {
                 startSec: trimRange.start,
@@ -2070,6 +2584,33 @@ export default function App() {
           .replace(/[^a-z0-9]+/g, "-");
         const clipSuffix = trimRange.isTrimmed ? "-clip" : "";
         const finalFilename = `${slug}-${exportSettings.resolution}${clipSuffix}.${result.extension}`;
+        const sig = computeProjectRenderSignature({
+          state: stateRef.current,
+          rawLyricsText: rawLyricsTextRef.current,
+          audioName: activeAudio.name,
+          audioSizeBytes: activeAudio.size,
+          audioLastModified: activeAudio.lastModified,
+          bgImageName: bgImageFileRef.current?.name ?? "",
+          bgVideoName: bgVideoFileRef.current?.name ?? "",
+          logoName: logoFileRef.current?.name ?? "",
+          resolution: exportSettings.resolution,
+          fps: exportSettings.fps,
+        });
+        setRenderedVideos((prev) => ({
+          ...prev,
+          [stateRef.current.aspectRatio]: {
+            aspectRatio: stateRef.current.aspectRatio,
+            blob: result.blob,
+            filename: finalFilename,
+            durationSec: result.durationSec,
+            width: dims.width,
+            height: dims.height,
+            fps: exportSettings.fps,
+            extension: result.extension,
+            signature: sig,
+            renderedAt: Date.now(),
+          },
+        }));
         setDownloadBlob(result.blob);
         setRecordedDuration(result.durationSec);
         setDownloadUrl(url);
@@ -2213,7 +2754,7 @@ export default function App() {
           bgImageEl: bgImageRef.current,
           bgVideoEl: bgVideoRef.current,
           logoImageEl: logoImageRef.current ?? defaultLogoImageRef.current,
-          presetBgImages: new Map(),
+          presetBgImages: rendererRef.current?.getPresetImages() ?? new Map(),
           trim: trimRange.isTrimmed
             ? {
                 startSec: trimRange.start,
@@ -2241,6 +2782,33 @@ export default function App() {
           trimRange.isTrimmed,
           result.extension,
         );
+        const sig = computeProjectRenderSignature({
+          state: stateRef.current,
+          rawLyricsText: rawLyricsTextRef.current,
+          audioName: activeAudio.name,
+          audioSizeBytes: activeAudio.size,
+          audioLastModified: activeAudio.lastModified,
+          bgImageName: bgImageFileRef.current?.name ?? "",
+          bgVideoName: bgVideoFileRef.current?.name ?? "",
+          logoName: logoFileRef.current?.name ?? "",
+          resolution: exportSettings.resolution,
+          fps: exportSettings.fps,
+        });
+        setRenderedVideos((prev) => ({
+          ...prev,
+          [item.aspectRatio]: {
+            aspectRatio: item.aspectRatio,
+            blob: result.blob,
+            filename: finalFilename,
+            durationSec: result.durationSec,
+            width: item.width,
+            height: item.height,
+            fps: exportSettings.fps,
+            extension: result.extension,
+            signature: sig,
+            renderedAt: Date.now(),
+          },
+        }));
 
         doneCount += 1;
         setBatchItems((prev) =>
@@ -2419,6 +2987,128 @@ export default function App() {
     ],
   );
 
+  const currentRenderSignature = useMemo(
+    () =>
+      computeProjectRenderSignature({
+        state,
+        rawLyricsText,
+        audioName: audioFile?.name ?? "",
+        audioSizeBytes: audioFile?.size ?? 0,
+        audioLastModified: audioFile?.lastModified ?? 0,
+        bgImageName,
+        bgVideoName,
+        logoName,
+        resolution: exportSettings.resolution,
+        fps: exportSettings.fps,
+      }),
+    [
+      state,
+      rawLyricsText,
+      audioFile,
+      bgImageName,
+      bgVideoName,
+      logoName,
+      exportSettings.resolution,
+      exportSettings.fps,
+    ],
+  );
+
+  const handleRenderPackageVideo = useCallback(
+    async (ratio: AspectRatio) => {
+      const activeAudio = audioFileRef.current;
+      if (!activeAudio) {
+        showToast("Upload audio terlebih dahulu sebelum merender video.");
+        return;
+      }
+      if (!fastExportSupported) {
+        showToast("Browser belum mendukung render cepat latar belakang untuk rasio ini.");
+        return;
+      }
+      if (isRecordingRef.current || packageRenderRatio !== null) {
+        showToast("Tunggu proses render yang sedang berjalan selesai.");
+        return;
+      }
+
+      const dims = getExportDimensions(ratio, exportSettings.resolution);
+      const trimRange = resolveTrimRange(
+        stateRef.current,
+        audioEngineRef.current?.getDuration() ?? 0,
+      );
+      const sig = computeProjectRenderSignature({
+        state: stateRef.current,
+        rawLyricsText: rawLyricsTextRef.current,
+        audioName: activeAudio.name,
+        audioSizeBytes: activeAudio.size,
+        audioLastModified: activeAudio.lastModified,
+        bgImageName: bgImageFileRef.current?.name ?? "",
+        bgVideoName: bgVideoFileRef.current?.name ?? "",
+        logoName: logoFileRef.current?.name ?? "",
+        resolution: exportSettings.resolution,
+        fps: exportSettings.fps,
+      });
+
+      setPackageRenderRatio(ratio);
+      setPackageRenderPercent(2);
+      const abort = new AbortController();
+      try {
+        const result = await exportVideoFastBackground({
+          audioFile: activeAudio,
+          width: dims.width,
+          height: dims.height,
+          fps: exportSettings.fps,
+          state: { ...stateRef.current, aspectRatio: ratio },
+          lyrics: lyricsRef.current,
+          rendererFactory: () => new VisualizerRenderer(),
+          bgImageEl: bgImageRef.current,
+          bgVideoEl: bgVideoRef.current,
+          logoImageEl: logoImageRef.current ?? defaultLogoImageRef.current,
+          presetBgImages: rendererRef.current?.getPresetImages() ?? new Map(),
+          trim: trimRange.isTrimmed
+            ? {
+                startSec: trimRange.start,
+                endSec: trimRange.end,
+                fadeInSec: trimRange.fadeInSec,
+                fadeOutSec: trimRange.fadeOutSec,
+              }
+            : undefined,
+          signal: abort.signal,
+          onProgress: (p) => setPackageRenderPercent(p.percent),
+        });
+        const finalFilename = formatBatchFilename(
+          stateRef.current.songTitle,
+          ratio,
+          exportSettings.resolution,
+          trimRange.isTrimmed,
+          result.extension,
+        );
+        setRenderedVideos((prev) => ({
+          ...prev,
+          [ratio]: {
+            aspectRatio: ratio,
+            blob: result.blob,
+            filename: finalFilename,
+            durationSec: result.durationSec,
+            width: dims.width,
+            height: dims.height,
+            fps: exportSettings.fps,
+            extension: result.extension,
+            signature: sig,
+            renderedAt: Date.now(),
+          },
+        }));
+        showToast(`Video ${ratio} siap dimasukkan ke Content Package (.ZIP)`);
+      } catch (err) {
+        showToast(
+          err instanceof Error ? `Gagal merender ${ratio}: ${err.message}` : `Gagal merender ${ratio}`,
+        );
+      } finally {
+        setPackageRenderRatio(null);
+        setPackageRenderPercent(0);
+      }
+    },
+    [exportSettings.fps, exportSettings.resolution, fastExportSupported, packageRenderRatio, showToast],
+  );
+
   return (
     <div className="studio-app-shell flex h-[100dvh] flex-col overflow-hidden bg-[#09090b] text-zinc-100">
       <TopBar
@@ -2450,6 +3140,7 @@ export default function App() {
           setExportMinimized(false);
           setExportOpen(true);
         }}
+        onOpenContentPackage={() => setPackageOpen(true)}
         includeAudioInProject={includeAudioInProject}
         onToggleIncludeAudio={setIncludeAudioInProject}
         audioFileName={audioFile?.name ?? null}
@@ -2463,6 +3154,12 @@ export default function App() {
         cloudBgImageName={bgImageFileRef.current?.name ?? null}
         cloudBgVideoName={bgVideoFileRef.current?.name ?? null}
         cloudLogoName={logoFileRef.current?.name ?? null}
+        cloudProjects={cloudProjects}
+        cloudSyncStatus={cloudSyncStatus}
+        lastCloudSyncAt={lastCloudSyncAt}
+        lastCloudOrigin={lastCloudOrigin}
+        cloudSyncError={cloudSyncError}
+        onSyncCloudNow={handleSyncCloudNow}
         onOpenCloudProject={handleOpenCloudProject}
         onCloudNotify={showToast}
       />
@@ -2593,6 +3290,10 @@ export default function App() {
         onToggleBatchEnabled={setBatchEnabled}
         onToggleBatchRatio={handleToggleBatchRatio}
         onStartBatchExport={() => void handleStartBatchExport()}
+        onOpenContentPackage={() => {
+          setExportOpen(false);
+          setPackageOpen(true);
+        }}
       />
 
       {/* Floating Minimized Background Export Progress Pill */}
@@ -2654,6 +3355,30 @@ export default function App() {
           </div>
         );
       })()}
+
+      <ContentPackageModal
+        isOpen={packageOpen}
+        onClose={() => setPackageOpen(false)}
+        state={state}
+        lyrics={lyrics}
+        rawLyricsText={rawLyricsText}
+        audioFile={audioFile}
+        durationSec={audioFile ? activeTrimRange.duration : duration}
+        resolution={exportSettings.resolution}
+        fps={exportSettings.fps}
+        renderedVideos={renderedVideos}
+        currentRenderSignature={currentRenderSignature}
+        supportsFastExport={fastExportSupported}
+        isRenderingExternalVideo={isRecording}
+        renderingVideoRatio={packageRenderRatio}
+        renderingVideoPercent={packageRenderPercent}
+        onRenderVideoRatio={handleRenderPackageVideo}
+        bgImageEl={bgImageRef.current}
+        bgVideoEl={bgVideoRef.current}
+        logoImageEl={logoImageRef.current ?? defaultLogoImageRef.current}
+        presetBgImages={rendererRef.current?.getPresetImages()}
+        onNotify={showToast}
+      />
 
       <GuideModal isOpen={guideOpen} onClose={() => setGuideOpen(false)} />
 

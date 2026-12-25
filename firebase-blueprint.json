@@ -161,12 +161,89 @@
         }
       },
       "required": ["ownerId", "name", "config", "createdAt", "updatedAt"]
+    },
+    "CloudSession": {
+      "title": "CloudSession",
+      "description": "Sesi kerja aktif TY Visualizer Studio yang tersinkronisasi otomatis antar perangkat (AI Studio & Netlify).",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID pemilik sesi (immutable)."
+        },
+        "state": {
+          "type": "object",
+          "description": "Native map StudioState terbaru."
+        },
+        "rawLyricsText": {
+          "type": "string",
+          "maxLength": 200000,
+          "description": "Teks lirik / LRC aktif."
+        },
+        "audioName": {
+          "type": "string",
+          "maxLength": 255,
+          "description": "Nama file audio aktif (referensi)."
+        },
+        "audioSizeBytes": {
+          "type": "number",
+          "description": "Ukuran file audio aktif dalam byte (>= 0)."
+        },
+        "bgImageName": {
+          "type": "string",
+          "maxLength": 255,
+          "description": "Nama file gambar latar aktif (referensi)."
+        },
+        "bgVideoName": {
+          "type": "string",
+          "maxLength": 255,
+          "description": "Nama file video latar aktif (referensi)."
+        },
+        "logoName": {
+          "type": "string",
+          "maxLength": 255,
+          "description": "Nama file logo aktif (referensi)."
+        },
+        "sourceOrigin": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Asal pembaruan terakhir (mis. ai-studio atau netlify)."
+        },
+        "clientId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "ID unik tab/perangkat penulis untuk menghindari loop echo."
+        },
+        "clientUpdatedAtMs": {
+          "type": "number",
+          "description": "Timestamp milidetik lokal saat perubahan dilakukan."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp saat sesi pertama kali dibuat (immutable)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp pembaruan sesi terakhir."
+        }
+      },
+      "required": ["ownerId", "state", "clientId", "clientUpdatedAtMs", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserProfile" },
       "description": "Dokumen profil privat milik pengguna (email & data akun terisolasi hanya untuk pemilik)."
+    },
+    "/users/{userId}/session/{sessionId}": {
+      "schema": { "$ref": "#/entities/CloudSession" },
+      "description": "Sesi kerja aktif pengguna (dokumen 'current') yang tersinkronisasi otomatis antar AI Studio & Netlify."
     },
     "/users/{userId}/projects/{projectId}": {
       "schema": { "$ref": "#/entities/CloudProject" },

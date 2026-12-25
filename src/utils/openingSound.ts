@@ -159,6 +159,8 @@ export function startOpeningAudio(customSoundFile: File | Blob | null): OpeningA
   let htmlAudio: HTMLAudioElement | null = null;
   let customObjectUrl: string | null = null;
   let htmlPlayInFlight = false;
+  let autoplayBlockedByPolicy = false;
+  let canplayRetryAttached = false;
 
   const stopHtmlAudio = () => {
     if (!htmlAudio) return;
@@ -237,6 +239,7 @@ export function startOpeningAudio(customSoundFile: File | Blob | null): OpeningA
         playPromise
           .then(() => {
             htmlPlayInFlight = false;
+            autoplayBlockedByPolicy = false;
             if (disposed || playbackMode === "webaudio") {
               stopHtmlAudio();
               return;
@@ -245,9 +248,16 @@ export function startOpeningAudio(customSoundFile: File | Blob | null): OpeningA
             stopWebAudio();
             audioReady = true;
           })
-          .catch(() => {
+          .catch((err: unknown) => {
             htmlPlayInFlight = false;
-            // Browser blocked autoplay until user gesture; visual fallback stays synced.
+            const errName =
+              typeof err === "object" && err !== null && "name" in err
+                ? String((err as { name?: unknown }).name)
+                : "";
+            if (errName === "NotAllowedError") {
+              autoplayBlockedByPolicy = true;
+            }
+            // Browser blocked autoplay until user gesture or buffer not ready yet; visual fallback stays synced.
           });
       } else {
         htmlPlayInFlight = false;
@@ -255,6 +265,12 @@ export function startOpeningAudio(customSoundFile: File | Blob | null): OpeningA
     } catch {
       htmlPlayInFlight = false;
     }
+  };
+
+  const handleCanPlayRetry = () => {
+    if (disposed || playbackMode !== "none" || autoplayBlockedByPolicy) return;
+    if (ctx && ctx.state === "running" && decodedBuffer) return;
+    tryHtmlAutoplay();
   };
 
   // Set up HTML5 Audio element immediately so autoplay attempt fires on frame 0 without waiting for fetch/decode
@@ -268,6 +284,8 @@ export function startOpeningAudio(customSoundFile: File | Blob | null): OpeningA
       el.volume = 0.85;
       el.muted = false;
       (el as HTMLAudioElement & { playsInline?: boolean }).playsInline = true;
+      el.addEventListener("canplay", handleCanPlayRetry, { once: true });
+      canplayRetryAttached = true;
       htmlAudio = el;
     } catch {
       htmlAudio = null;
@@ -416,6 +434,14 @@ export function startOpeningAudio(customSoundFile: File | Blob | null): OpeningA
       disposed = true;
       stopHtmlAudio();
       if (htmlAudio) {
+        if (canplayRetryAttached) {
+          try {
+            htmlAudio.removeEventListener("canplay", handleCanPlayRetry);
+          } catch {
+            // ignore
+          }
+          canplayRetryAttached = false;
+        }
         try {
           htmlAudio.src = "";
         } catch {

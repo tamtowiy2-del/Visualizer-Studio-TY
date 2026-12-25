@@ -38,14 +38,17 @@ describe("firestore.rules security audit invariants", () => {
     assert.ok(rules.includes("allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;"));
     assert.ok(rules.includes("isValidCloudProject(incoming(), userId)"));
     assert.ok(rules.includes("isValidCloudBrandingPreset(incoming(), userId)"));
+    assert.ok(rules.includes("isValidCloudSession(incoming(), userId)"));
     assert.ok(rules.includes("isValidUserProfile(incoming())"));
   });
 
   it("keeps blueprint maxLength limits synchronized verbatim in firestore.rules", () => {
     assert.equal(blueprint.entities.CloudProject.properties.name.maxLength, 120);
     assert.equal(blueprint.entities.CloudProject.properties.rawLyricsText.maxLength, 200000);
+    assert.equal(blueprint.entities.CloudSession.properties.sourceOrigin.maxLength, 120);
     assert.ok(rules.includes("data.name.size() <= 120"));
     assert.ok(rules.includes("isOptionalBoundedString(data, 'rawLyricsText', 200000)"));
+    assert.ok(rules.includes("isOptionalBoundedString(data, 'sourceOrigin', 120)"));
     assert.ok(rules.includes("isOptionalBoundedString(data, 'email', 254)"));
     assert.ok(rules.includes("isOptionalBoundedString(data, 'photoURL', 500)"));
   });

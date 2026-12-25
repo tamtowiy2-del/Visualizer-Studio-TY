@@ -10,6 +10,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -18,6 +19,7 @@ import { ensureUserProfile } from "../utils/cloudSync";
 
 interface FirebaseContextValue {
   authReady: boolean;
+  profileReady: boolean;
   user: User | null;
   isBusy: boolean;
   authError: string | null;
@@ -50,19 +52,37 @@ function formatAuthError(err: unknown): string {
 
 export function FirebaseProvider({ children }: { children: ReactNode }) {
   const [authReady, setAuthReady] = useState(false);
+  const [profileReady, setProfileReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
   const [isBusy, setIsBusy] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const activeUidRef = useRef<string | null>(null);
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (nextUser) => {
+      const nextUid = nextUser?.uid ?? null;
+      activeUidRef.current = nextUid;
       setUser(nextUser);
       setAuthReady(true);
-      if (nextUser) {
-        void ensureUserProfile(nextUser).catch(() => {
-          // Non-blocking: local studio workflow stays usable even if offline
-        });
+
+      if (!nextUser || !nextUid) {
+        setProfileReady(false);
+        return;
       }
+
+      setProfileReady(false);
+      void ensureUserProfile(nextUser)
+        .then(() => {
+          if (activeUidRef.current === nextUid) {
+            setProfileReady(true);
+          }
+        })
+        .catch(() => {
+          // Non-blocking: local studio workflow stays usable even if offline
+          if (activeUidRef.current === nextUid) {
+            setProfileReady(false);
+          }
+        });
     });
     return unsubscribe;
   }, []);
@@ -72,7 +92,11 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
     setAuthError(null);
     try {
       const cred = await signInWithPopup(auth, googleProvider);
+      activeUidRef.current = cred.user.uid;
       await ensureUserProfile(cred.user);
+      if (activeUidRef.current === cred.user.uid) {
+        setProfileReady(true);
+      }
       return cred.user;
     } catch (err) {
       setAuthError(formatAuthError(err));
@@ -86,6 +110,8 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
     setIsBusy(true);
     setAuthError(null);
     try {
+      activeUidRef.current = null;
+      setProfileReady(false);
       await signOut(auth);
     } catch (err) {
       setAuthError(formatAuthError(err));
@@ -99,6 +125,7 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
   const value = useMemo<FirebaseContextValue>(
     () => ({
       authReady,
+      profileReady,
       user,
       isBusy,
       authError,
@@ -106,7 +133,7 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
       signOutUser,
       clearAuthError,
     }),
-    [authReady, user, isBusy, authError, signInWithGoogle, signOutUser, clearAuthError],
+    [authReady, profileReady, user, isBusy, authError, signInWithGoogle, signOutUser, clearAuthError],
   );
 
   return <FirebaseContext.Provider value={value}>{children}</FirebaseContext.Provider>;

@@ -1,9 +1,18 @@
-import { useCallback, useEffect, useState } from "react";
-import { Cloud, CloudOff, Loader2, LogIn, LogOut, Trash2, UploadCloud } from "lucide-react";
+import { useState } from "react";
+import {
+  CheckCircle2,
+  Cloud,
+  CloudOff,
+  Loader2,
+  LogIn,
+  LogOut,
+  RefreshCw,
+  Trash2,
+  UploadCloud,
+} from "lucide-react";
 import { useFirebaseAuth } from "../contexts/FirebaseContext";
 import {
   deleteCloudProject,
-  listCloudProjects,
   saveCloudProject,
   type CloudProjectRecord,
 } from "../utils/cloudSync";
@@ -18,7 +27,12 @@ interface CloudSyncPanelProps {
   bgImageName?: string | null;
   bgVideoName?: string | null;
   logoName?: string | null;
-  isPopoverOpen: boolean;
+  cloudProjects: CloudProjectRecord[];
+  cloudSyncStatus: "idle" | "syncing" | "synced" | "error";
+  lastCloudSyncAt: number | null;
+  lastCloudOrigin: string | null;
+  cloudSyncError: string | null;
+  onSyncNow: () => Promise<void>;
   onOpenCloudProject: (project: CloudProjectRecord) => void;
   onNotify: (msg: string) => void;
 }
@@ -43,58 +57,41 @@ export function CloudSyncPanel({
   bgImageName = null,
   bgVideoName = null,
   logoName = null,
-  isPopoverOpen,
+  cloudProjects,
+  cloudSyncStatus,
+  lastCloudSyncAt,
+  lastCloudOrigin,
+  cloudSyncError,
+  onSyncNow,
   onOpenCloudProject,
   onNotify,
 }: CloudSyncPanelProps) {
-  const { authReady, user, isBusy, authError, signInWithGoogle, signOutUser, clearAuthError } =
-    useFirebaseAuth();
-  const [projects, setProjects] = useState<CloudProjectRecord[]>([]);
-  const [loadingList, setLoadingList] = useState(false);
+  const {
+    authReady,
+    profileReady,
+    user,
+    isBusy,
+    authError,
+    signInWithGoogle,
+    signOutUser,
+    clearAuthError,
+  } = useFirebaseAuth();
   const [saving, setSaving] = useState(false);
-  const [cloudError, setCloudError] = useState<string | null>(null);
+  const [manualSyncing, setManualSyncing] = useState(false);
+  const [localError, setLocalError] = useState<string | null>(null);
   const [cloudName, setCloudName] = useState("");
 
   const uid = user?.uid ?? null;
-
-  const refreshList = useCallback(async () => {
-    if (!uid) {
-      setProjects([]);
-      return;
-    }
-    setLoadingList(true);
-    setCloudError(null);
-    try {
-      const rows = await listCloudProjects(uid);
-      setProjects(rows);
-    } catch (err) {
-      setCloudError(extractFriendlyCloudError(err));
-    } finally {
-      setLoadingList(false);
-    }
-  }, [uid]);
-
-  // Fetch cloud project list only when authenticated and popover is opened (quota-efficient)
-  useEffect(() => {
-    if (!authReady || !uid || !isPopoverOpen) return;
-    void refreshList();
-  }, [authReady, uid, isPopoverOpen, refreshList]);
-
-  useEffect(() => {
-    if (!uid) {
-      setProjects([]);
-      setCloudError(null);
-    }
-  }, [uid]);
+  const displayedError = localError ?? cloudSyncError ?? authError;
 
   const handleSaveCloud = async () => {
-    if (!uid) return;
+    if (!uid || !profileReady) return;
     const trimmed =
       cloudName.trim() ||
       currentState.songTitle.trim() ||
       `Proyek Cloud ${new Date().toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" })}`;
     setSaving(true);
-    setCloudError(null);
+    setLocalError(null);
     try {
       const saved = await saveCloudProject(uid, {
         name: trimmed,
@@ -108,10 +105,9 @@ export function CloudSyncPanel({
         logoName,
       });
       setCloudName("");
-      setProjects((prev) => [saved, ...prev.filter((p) => p.id !== saved.id)]);
       onNotify(`Proyek "${saved.name}" tersimpan ke Cloud Firebase`);
     } catch (err) {
-      setCloudError(extractFriendlyCloudError(err));
+      setLocalError(extractFriendlyCloudError(err));
     } finally {
       setSaving(false);
     }
@@ -119,13 +115,25 @@ export function CloudSyncPanel({
 
   const handleDelete = async (proj: CloudProjectRecord) => {
     if (!uid) return;
-    setCloudError(null);
+    setLocalError(null);
     try {
       await deleteCloudProject(uid, proj.id);
-      setProjects((prev) => prev.filter((p) => p.id !== proj.id));
       onNotify(`Proyek cloud "${proj.name}" dihapus`);
     } catch (err) {
-      setCloudError(extractFriendlyCloudError(err));
+      setLocalError(extractFriendlyCloudError(err));
+    }
+  };
+
+  const handleManualSync = async () => {
+    if (!uid || !profileReady) return;
+    setManualSyncing(true);
+    setLocalError(null);
+    try {
+      await onSyncNow();
+    } catch (err) {
+      setLocalError(extractFriendlyCloudError(err));
+    } finally {
+      setManualSyncing(false);
     }
   };
 
@@ -163,6 +171,7 @@ export function CloudSyncPanel({
             disabled={!authReady || isBusy}
             onClick={() => {
               clearAuthError();
+              setLocalError(null);
               void signInWithGoogle();
             }}
             className="inline-flex h-6 shrink-0 items-center gap-1 rounded bg-amber-600 px-2 text-[10px] font-semibold text-zinc-950 hover:bg-amber-500 disabled:opacity-60"
@@ -179,7 +188,7 @@ export function CloudSyncPanel({
 
       {!user ? (
         <p className="mt-1 text-[10px] leading-snug text-zinc-400">
-          Opsional: masuk Google untuk menyinkronkan pengaturan proyek &amp; lirik lintas perangkat. Penyimpanan lokal tetap aktif tanpa login.
+          Opsional: masuk Google untuk menyinkronkan sesi, proyek, lirik &amp; preset branding otomatis antara AI Studio dan Netlify. Penyimpanan lokal tetap aktif tanpa login.
         </p>
       ) : (
         <div className="mt-2 space-y-2">
@@ -206,12 +215,48 @@ export function CloudSyncPanel({
             </div>
           </div>
 
+          <div className="flex items-center justify-between gap-2 rounded-md border border-emerald-500/25 bg-emerald-500/10 px-2 py-1.5">
+            <div className="min-w-0">
+              <div className="flex items-center gap-1 text-[10px] font-semibold text-emerald-300">
+                {cloudSyncStatus === "syncing" || !profileReady ? (
+                  <Loader2 className="h-2.5 w-2.5 animate-spin" />
+                ) : (
+                  <CheckCircle2 className="h-2.5 w-2.5" />
+                )}
+                <span>
+                  {!profileReady
+                    ? "Menyiapkan Cloud..."
+                    : cloudSyncStatus === "syncing"
+                      ? "Menyinkronkan..."
+                      : "Sinkron Otomatis Aktif"}
+                </span>
+              </div>
+              <div className="truncate text-[9px] text-emerald-200/75">
+                {lastCloudSyncAt
+                  ? `Terakhir: ${new Date(lastCloudSyncAt).toLocaleTimeString("id-ID", {
+                      hour: "2-digit",
+                      minute: "2-digit",
+                    })}${lastCloudOrigin ? ` · ${lastCloudOrigin}` : ""}`
+                  : "AI Studio ↔ Netlify via Firestore"}
+              </div>
+            </div>
+            <button
+              type="button"
+              disabled={!profileReady || manualSyncing}
+              onClick={() => void handleManualSync()}
+              className="inline-flex h-6 shrink-0 items-center gap-1 rounded border border-emerald-500/35 bg-zinc-950/60 px-2 text-[10px] font-medium text-emerald-200 hover:bg-emerald-500/20 disabled:opacity-50"
+            >
+              <RefreshCw className={`h-2.5 w-2.5 ${manualSyncing ? "animate-spin" : ""}`} />
+              <span>Sync Sekarang</span>
+            </button>
+          </div>
+
           <div className="flex gap-1.5">
             <input
               type="text"
               value={cloudName}
               maxLength={120}
-              placeholder="Nama proyek cloud..."
+              placeholder="Simpan snapshot proyek cloud..."
               onChange={(e) => setCloudName(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === "Enter") void handleSaveCloud();
@@ -220,7 +265,7 @@ export function CloudSyncPanel({
             />
             <button
               type="button"
-              disabled={saving}
+              disabled={!profileReady || saving}
               onClick={() => void handleSaveCloud()}
               className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md bg-emerald-600 px-2 text-[10px] font-semibold text-white hover:bg-emerald-500 disabled:opacity-60"
             >
@@ -229,22 +274,17 @@ export function CloudSyncPanel({
               ) : (
                 <UploadCloud className="h-3 w-3" />
               )}
-              <span>Sync</span>
+              <span>Simpan</span>
             </button>
           </div>
 
           <div className="max-h-32 space-y-1 overflow-y-auto pr-0.5">
-            {loadingList ? (
-              <div className="flex items-center justify-center gap-1.5 py-2 text-[10px] text-zinc-400">
-                <Loader2 className="h-3 w-3 animate-spin" />
-                <span>Memuat proyek cloud...</span>
-              </div>
-            ) : projects.length === 0 ? (
+            {cloudProjects.length === 0 ? (
               <p className="py-1.5 text-center text-[10px] text-zinc-500">
                 Belum ada proyek tersinkron di cloud.
               </p>
             ) : (
-              projects.map((proj) => (
+              cloudProjects.map((proj) => (
                 <div
                   key={proj.id}
                   className="flex items-center justify-between gap-1.5 rounded border border-zinc-800/80 bg-zinc-950/60 px-2 py-1.5"
@@ -285,9 +325,9 @@ export function CloudSyncPanel({
         </div>
       )}
 
-      {(authError || cloudError) && (
+      {displayedError && (
         <p className="mt-1.5 rounded border border-red-500/30 bg-red-500/10 px-2 py-1 text-[10px] text-red-200">
-          {cloudError ?? authError}
+          {displayedError}
         </p>
       )}
     </div>

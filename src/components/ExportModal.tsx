@@ -5,6 +5,7 @@ import {
   Download,
   ExternalLink,
   Minimize2,
+  Package,
   Share2,
   Square,
   Video,
@@ -63,6 +64,7 @@ interface ExportModalProps {
   onToggleBatchEnabled?: (enabled: boolean) => void;
   onToggleBatchRatio?: (ratio: AspectRatio) => void;
   onStartBatchExport?: () => void;
+  onOpenContentPackage?: () => void;
 }
 
 const RESOLUTIONS: Array<{ id: ExportResolution; label: string }> = [
@@ -137,6 +139,7 @@ export function ExportModal({
   onToggleBatchEnabled,
   onToggleBatchRatio,
   onStartBatchExport,
+  onOpenContentPackage,
 }: ExportModalProps) {
   const [copiedCaption, setCopiedCaption] = useState(false);
 
@@ -698,6 +701,17 @@ export function ExportModal({
                   >
                     <Share2 className="h-3.5 w-3.5" />
                     <span>Bagikan Langsung ke Aplikasi (Share)</span>
+                  </button>
+                )}
+
+                {onOpenContentPackage && (
+                  <button
+                    type="button"
+                    onClick={onOpenContentPackage}
+                    className="inline-flex h-8.5 w-full items-center justify-center gap-1.5 rounded-md border border-emerald-500/40 bg-emerald-500/10 text-xs font-semibold text-emerald-200 transition-colors hover:bg-emerald-500/20"
+                  >
+                    <Package className="h-3.5 w-3.5" />
+                    <span>Buat Content Package (.ZIP) dari Video Ini</span>
                   </button>
                 )}
               </div>
