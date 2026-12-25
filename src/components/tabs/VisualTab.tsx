@@ -2,6 +2,7 @@ import { Palette, SlidersHorizontal, Sparkles, Waves, Zap } from "lucide-react";
 import { PARTICLE_TYPES, QUICK_PRESETS, VISUALIZER_MODES } from "../../constants/presets";
 import type { ColorMode, QuickPresetId, StudioState } from "../../types/studio";
 import { CollapsibleSection } from "../CollapsibleSection";
+import { PositionOffsetControls } from "../PositionOffsetControls";
 
 interface VisualTabProps {
   state: StudioState;
@@ -249,11 +250,21 @@ export function VisualTab({ state, onUpdate, onApplyPreset }: VisualTabProps) {
       {/* Geometry & Glow Sliders */}
       <CollapsibleSection
         title="Detail Spektrum"
-        subtitle="Bloom, ketebalan & radius"
+        subtitle="Posisi, bloom, ketebalan & radius"
         icon={<SlidersHorizontal className="h-3.5 w-3.5" />}
-        defaultOpen={false}
+        defaultOpen={true}
         bodyClassName="space-y-3.5"
       >
+        <PositionOffsetControls
+          title="Posisi Spektrum"
+          offsetX={state.visualizerOffsetX ?? 0}
+          offsetY={state.visualizerOffsetY ?? 0}
+          onChangeX={(v) => onUpdate({ visualizerOffsetX: v })}
+          onChangeY={(v) => onUpdate({ visualizerOffsetY: v })}
+          onReset={() => onUpdate({ visualizerOffsetX: 0, visualizerOffsetY: 0 })}
+          testIdPrefix="visualizer"
+          centerHint="0% menempatkan spektrum tepat di tengah bingkai video."
+        />
         <SliderField
           label="Outer Glow / Bloom"
           valueLabel={`${Math.round(state.glowIntensity * 100)}%`}

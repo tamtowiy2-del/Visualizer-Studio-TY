@@ -153,11 +153,64 @@ export function BackgroundTab({
       {/* Cinematic Overlay Controls */}
       <CollapsibleSection
         title="Overlay Sinematik"
-        subtitle="Dimmer, blur, vignette & film grain"
+        subtitle="Dimmer, mode terang, blur, vignette & grain"
         icon={<Sliders className="h-3.5 w-3.5" />}
-        defaultOpen={false}
+        defaultOpen={true}
         bodyClassName="space-y-3.5"
       >
+        <div
+          data-testid="light-overlay-control"
+          className={`space-y-2 rounded-md border p-2.5 ${
+            state.themeMode === "light"
+              ? "border-amber-500/45 bg-amber-500/[0.06]"
+              : "border-zinc-800/80 bg-zinc-950/60"
+          }`}
+        >
+          <SliderField
+            label="Opasitas Warna Terang (Mode Terang)"
+            valueLabel={
+              (state.lightOverlayOpacity ?? 38) === 0
+                ? "0% (Dihilangkan)"
+                : `${Math.round(state.lightOverlayOpacity ?? 38)}%`
+            }
+            min={0}
+            max={100}
+            step={1}
+            value={state.lightOverlayOpacity ?? 38}
+            onChange={(v) => onUpdate({ lightOverlayOpacity: v })}
+          />
+          <div className="grid grid-cols-3 gap-1">
+            {[
+              { label: "Hilangkan (0%)", value: 0 },
+              { label: "Sedang (38%)", value: 38 },
+              { label: "Penuh (100%)", value: 100 },
+            ].map((preset) => {
+              const active = Math.round(state.lightOverlayOpacity ?? 38) === preset.value;
+              return (
+                <button
+                  key={preset.value}
+                  type="button"
+                  data-testid={`light-overlay-preset-${preset.value}`}
+                  aria-pressed={active}
+                  onClick={() => onUpdate({ lightOverlayOpacity: preset.value })}
+                  className={`rounded border px-1.5 py-1 text-[10px] font-medium transition-colors ${
+                    active
+                      ? "border-amber-500/60 bg-amber-500/15 text-amber-200"
+                      : "border-zinc-800 bg-zinc-900 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200"
+                  }`}
+                >
+                  {preset.label}
+                </button>
+              );
+            })}
+          </div>
+          {state.themeMode !== "light" && (
+            <p className="text-[10px] leading-snug text-zinc-500">
+              Berlaku saat tampilan video berada di mode Terang (Light).
+            </p>
+          )}
+        </div>
+
         <SliderField
           label="Dimmer / Brightness"
           valueLabel={`${state.bgBrightness}%`}

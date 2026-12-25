@@ -223,6 +223,8 @@ export interface LyricLine {
   endTime?: number; // optional explicit line end
   text: string;
   words?: LyricWord[]; // optional Enhanced LRC word-level timestamps
+  /** True when pasted from plain full-song lyrics and waiting for manual timestamp selection. */
+  timeUnset?: boolean;
 }
 
 export interface StudioState {
@@ -243,6 +245,8 @@ export interface StudioState {
   particleSpeed: number; // 0.2..2.5
   particleUseThemeColor: boolean; // sync particle color with studio theme accent
   radialRadius: number; // 0.6..1.35
+  visualizerOffsetX?: number; // -50..50 (%)
+  visualizerOffsetY?: number; // -50..50 (%)
 
   // Background
   bgPreset: BgPresetId;
@@ -251,6 +255,7 @@ export interface StudioState {
   vignette: number; // 0..1
   filmGrain: number; // 0..0.45
   bgMotion: boolean; // subtle slow Ken Burns pan/zoom
+  lightOverlayOpacity?: number; // 0..100 (%) white wash opacity in light video mode
 
   // Text & Branding
   songTitle: string;
@@ -270,6 +275,8 @@ export interface StudioState {
   logoGlow: boolean;
   logoGlowColor: string;
   showCenterEmblem: boolean; // keep logo & monogram emblem visible on ALL visualizer modes
+  logoOffsetX?: number; // -50..50 (%)
+  logoOffsetY?: number; // -50..50 (%)
 
   // Social Media Account Badges (Top-Left overlay on video)
   showSocialBadges: boolean;
@@ -279,6 +286,8 @@ export interface StudioState {
   socialYoutube: string;
   socialBadgeLayout: SocialBadgeLayout;
   socialBadgeSize: number; // 0.65..1.65
+  socialBadgeOffsetX?: number; // -50..50 (%)
+  socialBadgeOffsetY?: number; // -50..50 (%)
 
   // Lyrics & Per-Word Vocal Reactivity
   showLyrics: boolean;

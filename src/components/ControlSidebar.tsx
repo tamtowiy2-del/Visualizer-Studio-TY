@@ -47,6 +47,7 @@ interface ControlSidebarProps {
   onClearLogo: () => void;
   onRawLyricsChange: (text: string) => void;
   onApplyRawLyrics: () => void;
+  onApplyPlainLyrics: (plainText: string) => void;
   onShiftLine: (id: string, delta: number) => void;
   onTapSyncLine: (id: string) => void;
   onDeleteLine: (id: string) => void;
@@ -161,6 +162,7 @@ export function ControlSidebar(props: ControlSidebarProps) {
             onUpdate={props.onUpdate}
             onRawLyricsChange={props.onRawLyricsChange}
             onApplyRawLyrics={props.onApplyRawLyrics}
+            onApplyPlainLyrics={props.onApplyPlainLyrics}
             onShiftLine={props.onShiftLine}
             onTapSyncLine={props.onTapSyncLine}
             onDeleteLine={props.onDeleteLine}

@@ -43,6 +43,7 @@ interface LyricsTabProps {
   onUpdate: (patch: Partial<StudioState>) => void;
   onRawLyricsChange: (text: string) => void;
   onApplyRawLyrics: () => void;
+  onApplyPlainLyrics: (plainText: string) => void;
   onShiftLine: (id: string, delta: number) => void;
   onTapSyncLine: (id: string) => void;
   onDeleteLine: (id: string) => void;
@@ -77,6 +78,7 @@ export function LyricsTab({
   onUpdate,
   onRawLyricsChange,
   onApplyRawLyrics,
+  onApplyPlainLyrics,
   onShiftLine,
   onTapSyncLine,
   onDeleteLine,
@@ -91,6 +93,7 @@ export function LyricsTab({
   const [editorView, setEditorView] = useState<"lines" | "raw">("lines");
   const [editingLineId, setEditingLineId] = useState<string | null>(null);
   const [editingDraft, setEditingDraft] = useState<string>("");
+  const [plainLyricsDraft, setPlainLyricsDraft] = useState<string>("");
 
   const activeIdx = findActiveLyricIndex(lyrics, currentTime);
   const isShowingNow =
@@ -100,6 +103,12 @@ export function LyricsTab({
   const activeLine = isShowingNow ? lyrics[activeIdx] : null;
   const isAiBusy = aiStatus === "converting" || aiStatus === "analyzing";
   const hasManualText = stripToPlainText(rawLyricsText).length > 0;
+  const plainLineCount = plainLyricsDraft
+    .replace(/\r\n?/g, "\n")
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean).length;
+  const unsetCount = lyrics.filter((l) => l.timeUnset).length;
   const wordTagged = hasWordLevelTimestamps(lyrics);
   const vocalPct = Math.round(Math.max(0, Math.min(1, vocalLevel)) * 100);
   const gatePct = Math.round(Math.max(0, Math.min(1, state.lyricVocalGate)) * 100);
@@ -472,7 +481,54 @@ export function LyricsTab({
         </div>
 
         {editorView === "lines" ? (
-          <div className="space-y-2">
+          <div className="space-y-2.5">
+            {/* Full-Song Plain Lyrics Input (without timestamps) */}
+            <div className="space-y-2 rounded-md border border-zinc-800 bg-zinc-950/75 p-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-medium text-zinc-200">
+                  Input Lirik Utuh (Tanpa Waktu)
+                </span>
+                <span className="rounded bg-zinc-800 px-1.5 py-0.5 font-mono-num text-[10px] text-zinc-300">
+                  {plainLineCount} baris
+                </span>
+              </div>
+              <textarea
+                rows={4}
+                value={plainLyricsDraft}
+                data-testid="plain-lyrics-input"
+                onChange={(e) => setPlainLyricsDraft(e.target.value)}
+                placeholder={"Tempel lirik lagu utuh tanpa timestamp:\nBaris pertama lagu\nBaris kedua lagu\nBaris ketiga lagu"}
+                className="studio-scroll w-full rounded-md border border-zinc-800 bg-zinc-950 p-2 text-[11px] leading-relaxed text-zinc-200 placeholder:text-zinc-600 focus:border-amber-500 focus:outline-none"
+              />
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[10px] leading-tight text-zinc-500">
+                  Otomatis dibagi per baris; timestamp dipilih manual di daftar bawah.
+                </span>
+                <button
+                  type="button"
+                  disabled={plainLineCount === 0}
+                  data-testid="apply-plain-lyrics-btn"
+                  onClick={() => {
+                    onApplyPlainLyrics(plainLyricsDraft);
+                    setPlainLyricsDraft("");
+                  }}
+                  className="shrink-0 rounded-md border border-amber-500/50 bg-amber-500/15 px-2.5 py-1.5 text-[11px] font-medium text-amber-200 transition-colors hover:bg-amber-500/25 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  Terapkan per Baris
+                </button>
+              </div>
+            </div>
+
+            {unsetCount > 0 && (
+              <div
+                data-testid="unset-lyrics-summary"
+                className="flex items-center justify-between rounded-md border border-amber-500/30 bg-amber-500/[0.07] px-2.5 py-1.5 text-[10px] text-amber-200"
+              >
+                <span>{unsetCount} baris belum ditentukan waktunya</span>
+                <span className="font-medium text-amber-300">Klik Set Waktu</span>
+              </div>
+            )}
+
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-1">
                 <button
@@ -507,7 +563,7 @@ export function LyricsTab({
 
             {lyrics.length === 0 ? (
               <p className="rounded-md border border-dashed border-zinc-800 py-6 text-center text-xs text-zinc-500">
-                Belum ada baris lirik. Impor .lrc, buka tab Kode .LRC, atau jalankan Transkripsi AI.
+                Belum ada baris lirik. Tempel lirik utuh di atas, impor .lrc, atau jalankan Transkripsi AI.
               </p>
             ) : (
               <div
@@ -517,6 +573,7 @@ export function LyricsTab({
                 {lyrics.map((line, index) => {
                   const isActive = isShowingNow && index === activeIdx;
                   const isEditing = editingLineId === line.id;
+                  const isUnset = Boolean(line.timeUnset);
                   return (
                     <div
                       key={line.id}
@@ -525,7 +582,9 @@ export function LyricsTab({
                       className={`rounded-md border p-2 transition-colors ${
                         isActive
                           ? "border-amber-500/80 border-l-2 bg-amber-500/12"
-                          : "border-zinc-800/90 bg-zinc-900/50 hover:border-zinc-700"
+                          : isUnset
+                            ? "border-dashed border-zinc-700/90 bg-zinc-900/40 hover:border-amber-500/50"
+                            : "border-zinc-800/90 bg-zinc-900/50 hover:border-zinc-700"
                       }`}
                     >
                       <div className="flex items-start gap-2">
@@ -539,14 +598,28 @@ export function LyricsTab({
 
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center justify-between gap-2">
-                            <button
-                              type="button"
-                              onClick={() => onSeekToLine(line.time)}
-                              title="Lompat ke waktu baris ini"
-                              className="font-mono-num text-[11px] font-medium text-amber-300 hover:text-amber-200 hover:underline"
-                            >
-                              [{formatLrcTimestamp(line.time)}]
-                            </button>
+                            {isUnset ? (
+                              <span className="inline-flex items-center gap-1.5">
+                                <span className="font-mono-num text-[11px] font-medium text-zinc-500">
+                                  [--:--.--]
+                                </span>
+                                <span
+                                  data-testid="lyric-unset-badge"
+                                  className="rounded border border-amber-500/35 bg-amber-500/12 px-1 py-px text-[9px] font-semibold text-amber-300"
+                                >
+                                  Belum diatur
+                                </span>
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => onSeekToLine(line.time)}
+                                title="Lompat ke waktu baris ini"
+                                className="font-mono-num text-[11px] font-medium text-amber-300 hover:text-amber-200 hover:underline"
+                              >
+                                [{formatLrcTimestamp(line.time)}]
+                              </button>
+                            )}
                             <div className="flex items-center gap-0.5">
                               {!isEditing && (
                                 <button
@@ -641,10 +714,14 @@ export function LyricsTab({
                           type="button"
                           aria-label={`Tap to Sync baris ${index + 1}`}
                           onClick={() => onTapSyncLine(line.id)}
-                          className="ml-auto inline-flex h-6 items-center gap-1 rounded border border-amber-500/40 bg-amber-500/10 px-2 text-[10px] font-medium text-amber-200 transition-colors hover:bg-amber-500/20"
+                          className={`ml-auto inline-flex h-6 items-center gap-1 rounded border px-2 text-[10px] font-medium transition-colors ${
+                            isUnset
+                              ? "border-amber-500/70 bg-amber-500/20 text-amber-100 hover:bg-amber-500/30"
+                              : "border-amber-500/40 bg-amber-500/10 text-amber-200 hover:bg-amber-500/20"
+                          }`}
                         >
                           <Crosshair className="h-2.5 w-2.5" />
-                          <span>Tap to Sync</span>
+                          <span>{isUnset ? "Set Waktu" : "Tap to Sync"}</span>
                         </button>
                       </div>
                     </div>

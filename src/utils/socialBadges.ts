@@ -14,6 +14,8 @@ export interface SocialBadgeState {
   socialYoutube?: string;
   socialBadgeLayout?: "stack" | "row";
   socialBadgeSize?: number;
+  socialBadgeOffsetX?: number;
+  socialBadgeOffsetY?: number;
   logoPlacement?: "center" | "top-left" | "top-right" | "bottom-right";
   logoSize?: number;
 }
@@ -213,7 +215,7 @@ export function drawSocialBadgesOnCanvas(
   const scaleMul = Math.max(0.65, Math.min(1.65, state.socialBadgeSize ?? 1));
   const layout = state.socialBadgeLayout ?? "stack";
 
-  const padX = Math.max(18, baseDim * 0.036);
+  const basePadX = Math.max(18, baseDim * 0.036);
   let startY = Math.max(18, baseDim * 0.036);
 
   // Shift automatically below top-left corner logo so elements never overlap
@@ -221,6 +223,11 @@ export function drawSocialBadgesOnCanvas(
     const logoDim = Math.min(width, height) * 0.12 * (state.logoSize ?? 1);
     startY += logoDim + Math.max(12, baseDim * 0.018);
   }
+
+  const offsetX = ((Number.isFinite(state.socialBadgeOffsetX) ? (state.socialBadgeOffsetX as number) : 0) / 100) * width;
+  const offsetY = ((Number.isFinite(state.socialBadgeOffsetY) ? (state.socialBadgeOffsetY as number) : 0) / 100) * height;
+  const padX = basePadX + offsetX;
+  startY += offsetY;
 
   const iconSize = Math.max(16, baseDim * 0.031 * scaleMul);
   const fontSize = Math.max(10, Math.round(baseDim * 0.0195 * scaleMul));
@@ -237,7 +244,7 @@ export function drawSocialBadgesOnCanvas(
 
   let x = padX;
   let y = startY;
-  const maxRowWidth = width - padX * 2;
+  const maxRowWidth = Math.max(120, width - basePadX * 2);
 
   for (const badge of badges) {
     const maxLabelWidth = Math.max(80, maxRowWidth - iconSize - pillPadX - pillPadRight);

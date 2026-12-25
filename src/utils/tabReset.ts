@@ -26,6 +26,8 @@ export const RESET_KEYS_BY_TAB: Record<SidebarTab, ReadonlyArray<keyof StudioSta
     "particleSpeed",
     "particleUseThemeColor",
     "radialRadius",
+    "visualizerOffsetX",
+    "visualizerOffsetY",
   ],
   background: [
     "bgPreset",
@@ -34,6 +36,7 @@ export const RESET_KEYS_BY_TAB: Record<SidebarTab, ReadonlyArray<keyof StudioSta
     "vignette",
     "filmGrain",
     "bgMotion",
+    "lightOverlayOpacity",
   ],
   text: [
     "songTitle",
@@ -51,6 +54,8 @@ export const RESET_KEYS_BY_TAB: Record<SidebarTab, ReadonlyArray<keyof StudioSta
     "logoGlow",
     "logoGlowColor",
     "showCenterEmblem",
+    "logoOffsetX",
+    "logoOffsetY",
     "showSocialBadges",
     "socialInstagram",
     "socialTiktok",
@@ -58,6 +63,8 @@ export const RESET_KEYS_BY_TAB: Record<SidebarTab, ReadonlyArray<keyof StudioSta
     "socialYoutube",
     "socialBadgeLayout",
     "socialBadgeSize",
+    "socialBadgeOffsetX",
+    "socialBadgeOffsetY",
   ],
   lyrics: [
     "showLyrics",

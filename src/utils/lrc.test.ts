@@ -11,6 +11,7 @@ import {
   hasWordLevelTimestamps,
   isLyricLineActiveWindow,
   parseLrc,
+  plainLyricsToUnassignedLines,
   plainTextToDraftLyrics,
   serializeLrc,
   setLineTimeExact,
@@ -225,6 +226,65 @@ test("updateLyricLineText edits text and keeps or resets word timestamps accurat
   const diffCount = updateLyricLineText(parsed, parsed[0].id, "Tiga empat lima");
   assert.equal(diffCount[0].text, "Tiga empat lima");
   assert.equal(diffCount[0].words, undefined);
+});
+
+test("plainLyricsToUnassignedLines keeps exact line order, strips tags, and leaves timestamps unset", () => {
+  const input = [
+    "[ti:Lagu Baru]",
+    "",
+    "  Baris pertama lagu  ",
+    "[00:12.00] Baris kedua tanpa waktu",
+    "   ",
+    "Baris ketiga <00:25.00> utuh",
+  ].join("\n");
+
+  const lines = plainLyricsToUnassignedLines(input);
+  assert.equal(lines.length, 3);
+  assert.deepEqual(
+    lines.map((l) => l.text),
+    ["Baris pertama lagu", "Baris kedua tanpa waktu", "Baris ketiga utuh"],
+  );
+  assert.equal(lines.every((l) => l.time === 0 && l.timeUnset === true), true);
+
+  // Unset lines must never trigger falsely at 00:00.00
+  assert.equal(findActiveLyricIndex(lines, 0), -1);
+  assert.equal(findActiveLyricIndex(lines, 15), -1);
+
+  // Setting row 1 manually moves it to timed section while rows 2 & 3 stay in exact original order after it
+  const afterRow1 = setLineTimeExact(lines, lines[0].id, 12.5);
+  assert.equal(afterRow1[0].text, "Baris pertama lagu");
+  assert.equal(afterRow1[0].time, 12.5);
+  assert.equal(afterRow1[0].timeUnset, undefined);
+  assert.equal(afterRow1[1].text, "Baris kedua tanpa waktu");
+  assert.equal(afterRow1[1].timeUnset, true);
+  assert.equal(afterRow1[2].text, "Baris ketiga utuh");
+  assert.equal(afterRow1[2].timeUnset, true);
+
+  // Setting row 3 earlier than row 1 sorts timed lines chronologically while row 2 stays unset below
+  const afterRow3 = setLineTimeExact(afterRow1, afterRow1[2].id, 4.2);
+  assert.deepEqual(
+    afterRow3.map((l) => ({ text: l.text, time: l.time, unset: Boolean(l.timeUnset) })),
+    [
+      { text: "Baris ketiga utuh", time: 4.2, unset: false },
+      { text: "Baris pertama lagu", time: 12.5, unset: false },
+      { text: "Baris kedua tanpa waktu", time: 0, unset: true },
+    ],
+  );
+
+  // Global shift leaves unset lines untouched
+  const shifted = shiftAllLyrics(afterRow3, 2);
+  assert.equal(shifted[0].time, 6.2);
+  assert.equal(shifted[1].time, 14.5);
+  assert.equal(shifted[2].time, 0);
+  assert.equal(shifted[2].timeUnset, true);
+  assert.equal(findActiveLyricIndex(shifted, 7.0), 0);
+  assert.equal(findActiveLyricIndex(shifted, 15.0), 1);
+
+  // Shifting an unset line directly clears timeUnset
+  const shiftedUnset = shiftLineTime(shifted, shifted[2].id, 0.5);
+  const resolved = shiftedUnset.find((l) => l.text === "Baris kedua tanpa waktu");
+  assert.equal(resolved?.time, 0.5);
+  assert.equal(resolved?.timeUnset, undefined);
 });
 
 

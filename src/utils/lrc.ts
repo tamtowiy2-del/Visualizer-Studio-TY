@@ -343,8 +343,47 @@ export function plainTextToDraftLyrics(rawText: string, stepSeconds = 5): LyricL
   }));
 }
 
+/**
+ * Converts pasted full-song plain lyrics (without timestamps) into one LyricLine
+ * per non-empty line, preserving exact line order. Each line is marked timeUnset
+ * so users can manually pick timestamps per row inside Daftar Lirik.
+ */
+export function plainLyricsToUnassignedLines(rawText: string): LyricLine[] {
+  const normalized = rawText.replace(/\\n/g, "\n").replace(/\r\n?/g, "\n");
+  return normalized
+    .split("\n")
+    .map((line) =>
+      line
+        .replace(/\[\s*\d{1,3}:\d{2}(?:[.,]\d{1,3})?\s*\]/g, "")
+        .replace(/<\s*\d{1,3}:\d{2}(?:[.,]\d{1,3})?\s*>/g, "")
+        .replace(/^\s*\[(?:ti|ar|al|au|by|re|ve|offset):[^\]]*\]\s*$/i, "")
+        .replace(/\s{2,}/g, " ")
+        .trim()
+    )
+    .filter(Boolean)
+    .map((text) => ({
+      id: createLyricId(),
+      time: 0,
+      timeUnset: true,
+      text,
+    }));
+}
+
+/**
+ * Keeps timed lines sorted chronologically at the top and keeps unassigned
+ * (timeUnset) lines neatly grouped after them in their original relative order.
+ */
+export function compareLyricLines(a: LyricLine, b: LyricLine): number {
+  const aUnset = Boolean(a.timeUnset);
+  const bUnset = Boolean(b.timeUnset);
+  if (aUnset && bUnset) return 0;
+  if (aUnset) return 1;
+  if (bUnset) return -1;
+  return a.time - b.time;
+}
+
 export function serializeLrc(lines: LyricLine[], includeWordTags = true): string {
-  const sorted = [...lines].sort((a, b) => a.time - b.time);
+  const sorted = [...lines].sort(compareLyricLines);
   return sorted
     .map((line) => {
       const lineTag = `[${formatLrcTimestamp(line.time)}]`;
@@ -380,6 +419,7 @@ export function shiftLineTime(
       return {
         ...line,
         time: nextTime,
+        timeUnset: undefined,
         endTime:
           typeof line.endTime === "number"
             ? Math.max(nextTime + 0.5, Number((line.endTime + appliedDelta).toFixed(2)))
@@ -387,7 +427,7 @@ export function shiftLineTime(
         words: shiftWords(line.words, appliedDelta),
       };
     })
-    .sort((a, b) => a.time - b.time);
+    .sort(compareLyricLines);
 }
 
 export function setLineTimeExact(
@@ -403,6 +443,7 @@ export function setLineTimeExact(
       return {
         ...line,
         time: clamped,
+        timeUnset: undefined,
         endTime:
           typeof line.endTime === "number"
             ? Math.max(clamped + 0.5, Number((line.endTime + appliedDelta).toFixed(2)))
@@ -410,12 +451,13 @@ export function setLineTimeExact(
         words: shiftWords(line.words, appliedDelta),
       };
     })
-    .sort((a, b) => a.time - b.time);
+    .sort(compareLyricLines);
 }
 
 export function shiftAllLyrics(lines: LyricLine[], offsetSeconds: number): LyricLine[] {
   return lines
     .map((line) => {
+      if (line.timeUnset) return line;
       const nextTime = Math.max(0, Number((line.time + offsetSeconds).toFixed(2)));
       const appliedDelta = nextTime - line.time;
       return {
@@ -428,17 +470,18 @@ export function shiftAllLyrics(lines: LyricLine[], offsetSeconds: number): Lyric
         words: shiftWords(line.words, appliedDelta),
       };
     })
-    .sort((a, b) => a.time - b.time);
+    .sort(compareLyricLines);
 }
 
 /**
- * Returns active line index strictly based on line timestamps.
- * Returns -1 when currentTime is BEFORE the first lyric timestamp.
+ * Returns active line index strictly based on assigned line timestamps.
+ * Returns -1 when currentTime is BEFORE the first assigned lyric timestamp.
  */
 export function findActiveLyricIndex(lines: LyricLine[], currentTime: number): number {
   if (lines.length === 0) return -1;
   let active = -1;
   for (let i = 0; i < lines.length; i += 1) {
+    if (lines[i].timeUnset) continue;
     if (currentTime + 0.03 >= lines[i].time) {
       active = i;
     } else {

@@ -11,6 +11,7 @@ import type {
 import type { SavedBrandingPreset } from "../../utils/studioStorage";
 import { BrandingPresetsSection } from "../BrandingPresetsSection";
 import { CollapsibleSection } from "../CollapsibleSection";
+import { PositionOffsetControls } from "../PositionOffsetControls";
 import { SliderField } from "./VisualTab";
 
 interface TextLogoTabProps {
@@ -284,6 +285,17 @@ export function TextLogoTab({
             />
           </div>
         </div>
+
+        <PositionOffsetControls
+          title="Posisi Media Sosial"
+          offsetX={state.socialBadgeOffsetX ?? 0}
+          offsetY={state.socialBadgeOffsetY ?? 0}
+          onChangeX={(v) => onUpdate({ socialBadgeOffsetX: v })}
+          onChangeY={(v) => onUpdate({ socialBadgeOffsetY: v })}
+          onReset={() => onUpdate({ socialBadgeOffsetX: 0, socialBadgeOffsetY: 0 })}
+          testIdPrefix="social"
+          centerHint="Geser Horizontal (X) dan Vertikal (Y) dari posisi awal badge."
+        />
       </CollapsibleSection>
 
       {/* Typography Styling */}
@@ -482,6 +494,21 @@ export function TextLogoTab({
           step={2}
           value={state.logoSize}
           onChange={(v) => onUpdate({ logoSize: v })}
+        />
+
+        <PositionOffsetControls
+          title="Posisi Geser Logo"
+          offsetX={state.logoOffsetX ?? 0}
+          offsetY={state.logoOffsetY ?? 0}
+          onChangeX={(v) => onUpdate({ logoOffsetX: v })}
+          onChangeY={(v) => onUpdate({ logoOffsetY: v })}
+          onReset={() => onUpdate({ logoOffsetX: 0, logoOffsetY: 0 })}
+          testIdPrefix="logo"
+          centerHint={
+            state.logoPlacement === "center"
+              ? "0% menempatkan logo tepat di tengah layar."
+              : "Geser halus dari sudut yang dipilih; klik Pusatkan untuk mengembalikan ke 0%."
+          }
         />
 
         <div className="flex items-center justify-between gap-2">

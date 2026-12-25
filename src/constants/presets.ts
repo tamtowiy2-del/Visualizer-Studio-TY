@@ -42,6 +42,8 @@ export const DEFAULT_STUDIO_STATE: StudioState = {
   particleSpeed: 0.45,
   particleUseThemeColor: false,
   radialRadius: 1.0,
+  visualizerOffsetX: 0,
+  visualizerOffsetY: 0,
 
   bgPreset: "dusk_gradient",
   bgBrightness: 60,
@@ -49,6 +51,7 @@ export const DEFAULT_STUDIO_STATE: StudioState = {
   vignette: 0.75,
   filmGrain: 0.16,
   bgMotion: true,
+  lightOverlayOpacity: 38,
 
   songTitle: "",
   artistName: "TY MUSIC STUDIO",
@@ -66,6 +69,8 @@ export const DEFAULT_STUDIO_STATE: StudioState = {
   logoGlow: true,
   logoGlowColor: "#d97706",
   showCenterEmblem: true,
+  logoOffsetX: 0,
+  logoOffsetY: 0,
 
   showSocialBadges: true,
   socialInstagram: "",
@@ -74,6 +79,8 @@ export const DEFAULT_STUDIO_STATE: StudioState = {
   socialYoutube: "",
   socialBadgeLayout: "stack",
   socialBadgeSize: 1.0,
+  socialBadgeOffsetX: 0,
+  socialBadgeOffsetY: 0,
 
   showLyrics: true,
   lyricPosition: "bottom",

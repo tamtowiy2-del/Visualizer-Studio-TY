@@ -106,6 +106,7 @@ import {
   findActiveLyricIndex,
   hasLrcTimestamps,
   parseLrc,
+  plainLyricsToUnassignedLines,
   plainTextToDraftLyrics,
   serializeLrc,
   setLineTimeExact,
@@ -234,6 +235,34 @@ function sanitizeStudioState(
       typeof parsed.trimFadeOutSec === "number" && Number.isFinite(parsed.trimFadeOutSec)
         ? Math.max(0, Math.min(MAX_TRIM_FADE_SEC, parsed.trimFadeOutSec))
         : DEFAULT_STUDIO_STATE.trimFadeOutSec,
+    visualizerOffsetX:
+      typeof parsed.visualizerOffsetX === "number" && Number.isFinite(parsed.visualizerOffsetX)
+        ? Math.max(-50, Math.min(50, parsed.visualizerOffsetX))
+        : 0,
+    visualizerOffsetY:
+      typeof parsed.visualizerOffsetY === "number" && Number.isFinite(parsed.visualizerOffsetY)
+        ? Math.max(-50, Math.min(50, parsed.visualizerOffsetY))
+        : 0,
+    logoOffsetX:
+      typeof parsed.logoOffsetX === "number" && Number.isFinite(parsed.logoOffsetX)
+        ? Math.max(-50, Math.min(50, parsed.logoOffsetX))
+        : 0,
+    logoOffsetY:
+      typeof parsed.logoOffsetY === "number" && Number.isFinite(parsed.logoOffsetY)
+        ? Math.max(-50, Math.min(50, parsed.logoOffsetY))
+        : 0,
+    socialBadgeOffsetX:
+      typeof parsed.socialBadgeOffsetX === "number" && Number.isFinite(parsed.socialBadgeOffsetX)
+        ? Math.max(-50, Math.min(50, parsed.socialBadgeOffsetX))
+        : 0,
+    socialBadgeOffsetY:
+      typeof parsed.socialBadgeOffsetY === "number" && Number.isFinite(parsed.socialBadgeOffsetY)
+        ? Math.max(-50, Math.min(50, parsed.socialBadgeOffsetY))
+        : 0,
+    lightOverlayOpacity:
+      typeof parsed.lightOverlayOpacity === "number" && Number.isFinite(parsed.lightOverlayOpacity)
+        ? Math.max(0, Math.min(100, parsed.lightOverlayOpacity))
+        : DEFAULT_STUDIO_STATE.lightOverlayOpacity,
   };
 }
 
@@ -1009,6 +1038,22 @@ export default function App() {
       showToast(`${draft.length} baris lirik dikonversi ke draf timestamp`);
     }
   }, [rawLyricsText, showToast]);
+
+  const handleApplyPlainLyrics = useCallback(
+    (plainText: string) => {
+      const lines = plainLyricsToUnassignedLines(plainText);
+      if (lines.length === 0) {
+        showToast("Tempel minimal 1 baris lirik terlebih dahulu");
+        return;
+      }
+      setLyrics(lines);
+      setRawLyricsText(serializeLrc(lines));
+      showToast(
+        `${lines.length} baris lirik dimuat. Klik "Set Waktu" pada tiap baris untuk menentukan timestamp.`,
+      );
+    },
+    [showToast],
+  );
 
   const attachBgImage = useCallback(
     (file: File, silent = false, forcePreset = false) => {
@@ -3268,6 +3313,7 @@ export default function App() {
           onClearLogo={handleClearLogo}
           onRawLyricsChange={setRawLyricsText}
           onApplyRawLyrics={handleApplyRawLyrics}
+          onApplyPlainLyrics={handleApplyPlainLyrics}
           onShiftLine={handleShiftLine}
           onTapSyncLine={handleTapSyncLine}
           onDeleteLine={handleDeleteLine}

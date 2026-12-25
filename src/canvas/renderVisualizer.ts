@@ -400,6 +400,18 @@ export class VisualizerRenderer {
       }
     }
 
+    const visOffX =
+      ((Number.isFinite(state.visualizerOffsetX) ? (state.visualizerOffsetX as number) : 0) / 100) *
+      width;
+    const visOffY =
+      ((Number.isFinite(state.visualizerOffsetY) ? (state.visualizerOffsetY as number) : 0) / 100) *
+      height;
+
+    ctx.save();
+    if (Math.abs(visOffX) > 0.01 || Math.abs(visOffY) > 0.01) {
+      ctx.translate(visOffX, visOffY);
+    }
+
     switch (state.visualizerMode) {
       case "radial":
       case "radial_dust":
@@ -551,6 +563,8 @@ export class VisualizerRenderer {
         break;
     }
 
+    ctx.restore();
+
     // 3b. Unified Center Logo & Emblem overlay (visible across ALL 20 visualizer modes)
     if (
       state.logoPlacement === "center" &&
@@ -567,6 +581,8 @@ export class VisualizerRenderer {
               : baseRadius * 0.84;
       this.drawCenterEmblem(
         ctx,
+        width,
+        height,
         centerX,
         centerY,
         emblemMaxR,
@@ -630,14 +646,20 @@ export class VisualizerRenderer {
         Math.max(width, height) * 0.72
       );
       if (state.themeMode === "light") {
-        vigGrad.addColorStop(0, "rgba(255, 255, 255, 0)");
-        vigGrad.addColorStop(1, `rgba(203, 213, 225, ${Math.min(0.16, state.vignette * 0.18).toFixed(3)})`);
+        const lightWashAlpha = Math.max(0, Math.min(1, (state.lightOverlayOpacity ?? 38) / 100));
+        if (lightWashAlpha > 0) {
+          const scaledVig = Math.min(0.45, state.vignette * 0.18 * (lightWashAlpha / 0.38));
+          vigGrad.addColorStop(0, "rgba(255, 255, 255, 0)");
+          vigGrad.addColorStop(1, `rgba(203, 213, 225, ${scaledVig.toFixed(3)})`);
+          ctx.fillStyle = vigGrad;
+          ctx.fillRect(0, 0, width, height);
+        }
       } else {
         vigGrad.addColorStop(0, "rgba(0, 0, 0, 0)");
         vigGrad.addColorStop(1, `rgba(0, 0, 0, ${Math.min(0.92, state.vignette).toFixed(3)})`);
+        ctx.fillStyle = vigGrad;
+        ctx.fillRect(0, 0, width, height);
       }
-      ctx.fillStyle = vigGrad;
-      ctx.fillRect(0, 0, width, height);
     }
 
     // 9. Film Grain
@@ -690,14 +712,16 @@ export class VisualizerRenderer {
     ctx.translate(-width / 2, -height / 2);
 
     const isLightVideo = state.themeMode === "light";
+    const lightWashAlpha = Math.max(0, Math.min(1, (state.lightOverlayOpacity ?? 38) / 100));
 
     if (state.bgPreset === "custom_video" && bgVideoEl && bgVideoEl.readyState >= 2) {
       const rect = computeCoverRect(bgVideoEl.videoWidth, bgVideoEl.videoHeight, width, height);
       ctx.drawImage(bgVideoEl, rect.sx, rect.sy, rect.sw, rect.sh, 0, 0, width, height);
       if (isLightVideo) {
-        const liftAlpha = Math.max(0.18, Math.min(0.65, 0.28 + (state.bgBrightness / 130) * 0.28));
-        ctx.fillStyle = `rgba(248, 250, 252, ${liftAlpha.toFixed(3)})`;
-        ctx.fillRect(0, 0, width, height);
+        if (lightWashAlpha > 0) {
+          ctx.fillStyle = `rgba(248, 250, 252, ${lightWashAlpha.toFixed(3)})`;
+          ctx.fillRect(0, 0, width, height);
+        }
       } else {
         const dimmerAlpha = Math.max(0, Math.min(0.85, 1 - state.bgBrightness / 100));
         if (dimmerAlpha > 0) {
@@ -715,7 +739,7 @@ export class VisualizerRenderer {
         ? bgImageEl
         : this.presetImageCache.get(state.bgPreset) ?? null;
     const imgLoaded = Boolean(activeImg && activeImg.complete && activeImg.naturalWidth > 0);
-    const cacheKey = `${state.themeMode}|${state.bgPreset}|${state.bgBrightness}|${state.bgBlur}|${state.colorPrimary}|${state.colorTertiary}|${imgLoaded ? activeImg?.src : "none"}|${width}x${height}`;
+    const cacheKey = `${state.themeMode}|${state.lightOverlayOpacity ?? 38}|${state.bgPreset}|${state.bgBrightness}|${state.bgBlur}|${state.colorPrimary}|${state.colorTertiary}|${imgLoaded ? activeImg?.src : "none"}|${width}x${height}`;
 
     if (typeof document !== "undefined" && (!this.bgCacheCanvas || this.bgCacheKey !== cacheKey)) {
       const cacheScale = state.bgBlur > 0 ? 0.45 : 0.7;
@@ -748,10 +772,11 @@ export class VisualizerRenderer {
           const presetDef = BG_PRESETS.find((p) => p.id === state.bgPreset);
           const g = octx.createLinearGradient(0, 0, cw * 0.45, ch);
           if (isLightVideo) {
+            const stops = presetDef?.gradientStops ?? ["#09090b", "#1e1b2e", "#12101a"];
             const accent = THEME_ACCENTS.find((a) => a.id === state.themeAccent);
-            g.addColorStop(0, "#ffffff");
-            g.addColorStop(0.55, "#f6f8fb");
-            g.addColorStop(1, "#edf1f7");
+            g.addColorStop(0, stops[0]);
+            g.addColorStop(0.55, stops[1]);
+            g.addColorStop(1, stops[2]);
             octx.fillStyle = g;
             octx.fillRect(-pad, -pad, drawW, drawH);
 
@@ -759,11 +784,16 @@ export class VisualizerRenderer {
             const gy = ch * (presetDef?.glowY ?? 0.52);
             const glowHex = accent?.palette[400] ?? presetDef?.glowColor ?? state.colorPrimary;
             const lightGlow = octx.createRadialGradient(gx, gy, 0, gx, gy, Math.max(cw, ch) * 0.62);
-            lightGlow.addColorStop(0, rgbaString(glowHex, 0.18));
-            lightGlow.addColorStop(0.55, rgbaString(state.colorPrimary, 0.07));
+            lightGlow.addColorStop(0, rgbaString(glowHex, 0.24));
+            lightGlow.addColorStop(0.55, rgbaString(state.colorPrimary, 0.12));
             lightGlow.addColorStop(1, "rgba(255, 255, 255, 0)");
             octx.fillStyle = lightGlow;
             octx.fillRect(-pad, -pad, drawW, drawH);
+
+            if (lightWashAlpha > 0) {
+              octx.fillStyle = `rgba(248, 250, 252, ${lightWashAlpha.toFixed(3)})`;
+              octx.fillRect(-pad, -pad, drawW, drawH);
+            }
           } else {
             const stops = presetDef?.gradientStops ?? ["#09090b", "#1e1b2e", "#12101a"];
             g.addColorStop(0, stops[0]);
@@ -797,9 +827,13 @@ export class VisualizerRenderer {
 
         if (isLightVideo) {
           if (imgLoaded) {
-            // Keep photos clearly visible while gently lifting them into a light-mode studio aesthetic
-            const lift = Math.max(0.28, Math.min(0.76, 0.38 + (state.bgBrightness / 130) * 0.32));
-            octx.fillStyle = `rgba(248, 250, 252, ${lift.toFixed(3)})`;
+            if (lightWashAlpha > 0) {
+              octx.fillStyle = `rgba(248, 250, 252, ${lightWashAlpha.toFixed(3)})`;
+              octx.fillRect(0, 0, cw, ch);
+            }
+          } else if (lightWashAlpha === 0) {
+            // Allow completely neutral backdrop when light wash is explicitly set to 0%
+            octx.fillStyle = "rgba(255, 255, 255, 0)";
             octx.fillRect(0, 0, cw, ch);
           }
         } else if (state.bgBrightness < 100) {
@@ -2625,6 +2659,8 @@ export class VisualizerRenderer {
 
   private drawCenterEmblem(
     ctx: CanvasRenderingContext2D,
+    width: number,
+    height: number,
     centerX: number,
     centerY: number,
     maxRadius: number,
@@ -2638,8 +2674,13 @@ export class VisualizerRenderer {
     const targetDiameter = Math.min(maxRadius * 1.9, state.logoSize * scale * 1.45) * effectiveScale;
     const half = targetDiameter * 0.5;
 
+    const logoOffX =
+      ((Number.isFinite(state.logoOffsetX) ? (state.logoOffsetX as number) : 0) / 100) * width;
+    const logoOffY =
+      ((Number.isFinite(state.logoOffsetY) ? (state.logoOffsetY as number) : 0) / 100) * height;
+
     ctx.save();
-    ctx.translate(centerX + logoBeat.offsetX, centerY + logoBeat.offsetY);
+    ctx.translate(centerX + logoOffX + logoBeat.offsetX, centerY + logoOffY + logoBeat.offsetY);
     if (Math.abs(logoBeat.rotationRad) > 0.0001) {
       ctx.rotate(logoBeat.rotationRad);
     }
@@ -2770,8 +2811,12 @@ export class VisualizerRenderer {
       baseY = height - pad - baseSize;
     }
 
-    const cx = baseX + baseSize * 0.5 + logoBeat.offsetX;
-    const cy = baseY + baseSize * 0.5 + logoBeat.offsetY;
+    const logoOffX =
+      ((Number.isFinite(state.logoOffsetX) ? (state.logoOffsetX as number) : 0) / 100) * width;
+    const logoOffY =
+      ((Number.isFinite(state.logoOffsetY) ? (state.logoOffsetY as number) : 0) / 100) * height;
+    const cx = baseX + baseSize * 0.5 + logoOffX + logoBeat.offsetX;
+    const cy = baseY + baseSize * 0.5 + logoOffY + logoBeat.offsetY;
     const half = size * 0.5;
 
     ctx.save();
@@ -2948,7 +2993,7 @@ export class VisualizerRenderer {
 
     const resolvedIdx = activeIndex >= 0 ? activeIndex : 0;
     const activeLine = lyrics[resolvedIdx];
-    if (!activeLine || !activeLine.text.trim()) return;
+    if (!activeLine || activeLine.timeUnset || !activeLine.text.trim()) return;
 
     if (activeLine.id !== this.lastLyricId) {
       this.lastLyricId = activeLine.id;
