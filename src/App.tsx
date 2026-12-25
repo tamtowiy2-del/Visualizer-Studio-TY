@@ -1140,10 +1140,12 @@ export default function App() {
           setLastSavedAt(snapshot.updatedAt);
           setSaveStatus("saved");
 
+          const wantCustomImg = snapshot.state?.bgPreset === "custom_image";
+          const wantCustomVid = snapshot.state?.bgPreset === "custom_video";
           const [savedAudio, savedBgImg, savedBgVid, savedLogo] = await Promise.all([
             snapshot.mediaKeys?.audio ? loadMediaBlob("audio") : Promise.resolve(null),
-            snapshot.mediaKeys?.bgImage ? loadMediaBlob("bgImage") : Promise.resolve(null),
-            snapshot.mediaKeys?.bgVideo ? loadMediaBlob("bgVideo") : Promise.resolve(null),
+            snapshot.mediaKeys?.bgImage || wantCustomImg ? loadMediaBlob("bgImage") : Promise.resolve(null),
+            snapshot.mediaKeys?.bgVideo || wantCustomVid ? loadMediaBlob("bgVideo") : Promise.resolve(null),
             snapshot.mediaKeys?.logo ? loadMediaBlob("logo") : Promise.resolve(null),
           ]);
           if (cancelled) return;
@@ -1157,8 +1159,6 @@ export default function App() {
             );
           }
 
-          const wantCustomImg = snapshot.state?.bgPreset === "custom_image";
-          const wantCustomVid = snapshot.state?.bgPreset === "custom_video";
           if (savedAudio) attachAudioFile(savedAudio, { keepTitle: true, silent: true });
           if (savedBgImg) attachBgImage(savedBgImg, true, wantCustomImg);
           if (savedBgVid) attachBgVideo(savedBgVid, true, wantCustomVid);

@@ -454,6 +454,12 @@ export async function exportVideoFastBackground(
   }
 
   const renderer = opts.rendererFactory();
+  if (opts.presetBgImages && opts.presetBgImages.size > 0) {
+    const targetPresetMap = renderer.getPresetImages();
+    for (const [key, img] of opts.presetBgImages.entries()) {
+      targetPresetMap.set(key, img);
+    }
+  }
   const analyzer = OfflineAudioAnalyzer.fromAudioBuffer(decoded, opts.state.fftSize);
 
   const audioChunkSize = 4096;

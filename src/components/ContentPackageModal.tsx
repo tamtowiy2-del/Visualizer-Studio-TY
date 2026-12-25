@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
   Check,
@@ -111,6 +111,13 @@ export function ContentPackageModal({
     skipped: string[];
   } | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    const url = zipResult?.url;
+    return () => {
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [zipResult?.url]);
 
   const projectName = state.songTitle.trim() || "TY_Visualizer";
   const packageRoot = useMemo(() => buildPackageRootName(projectName), [projectName]);
@@ -465,7 +472,7 @@ export function ContentPackageModal({
     }
   };
 
-  const busy = isExporting || isRenderingExternalVideo;
+  const busy = isExporting || isRenderingExternalVideo || renderingVideoRatio !== null;
 
   return (
     <div
@@ -548,7 +555,7 @@ export function ContentPackageModal({
               {videoAvailability.map((v) => {
                 const spec = VIDEO_PACKAGE_SPECS[v.ratio];
                 const checked = selection[spec.selectionKey];
-                const isRenderingThis = isRenderingExternalVideo && renderingVideoRatio === v.ratio;
+                const isRenderingThis = renderingVideoRatio === v.ratio;
                 return (
                   <div
                     key={v.ratio}
