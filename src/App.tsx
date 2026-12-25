@@ -6,6 +6,14 @@ import { ControlSidebar } from "./components/ControlSidebar";
 import { ExportModal } from "./components/ExportModal";
 import { FullscreenGate } from "./components/FullscreenGate";
 import { GuideModal } from "./components/GuideModal";
+import {
+  addFullscreenChangeListener,
+  exitAppFullscreen,
+  isFullscreenActive,
+  isStandaloneDisplayMode,
+  requestAppFullscreen,
+  supportsFullscreenApi,
+} from "./utils/fullscreen";
 import { OfflineIndicator } from "./components/OfflineIndicator";
 import { OpeningAnimation } from "./components/OpeningAnimation";
 import { PreviewStage } from "./components/PreviewStage";
@@ -352,15 +360,21 @@ export default function App() {
   const [activeBeat, setActiveBeat] = useState<number>(-1);
 
   // Mandatory Fullscreen state
-  const [isFullscreen, setIsFullscreen] = useState<boolean>(() =>
-    typeof document !== "undefined" ? Boolean(document.fullscreenElement) : false
-  );
+  const [isFullscreen, setIsFullscreen] = useState<boolean>(() => isFullscreenActive());
   const [fsDismissed, setFsDismissed] = useState<boolean>(false);
   const [fsFallbackAllowed, setFsFallbackAllowed] = useState<boolean>(false);
+  const [fsBlockedMessage, setFsBlockedMessage] = useState<string | null>(null);
   const [showOpening, setShowOpening] = useState<boolean>(true);
   const [openingKey, setOpeningKey] = useState<number>(0);
   const [openingSoundFile, setOpeningSoundFile] = useState<File | null>(null);
   const [openingSoundName, setOpeningSoundName] = useState<string | null>(null);
+  const [openingSoundEnabled, setOpeningSoundEnabled] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem("ty-visualizer-opening-sound-enabled") !== "false";
+    } catch {
+      return true;
+    }
+  });
   const [guideOpen, setGuideOpen] = useState<boolean>(false);
 
   // Lyrics state
@@ -558,38 +572,40 @@ export default function App() {
     };
   }, []);
 
-  // Mandatory auto-fullscreen attempt on app open + live listener
-  // Skips gate automatically when already running as an installed standalone PWA or on iOS without Fullscreen API
+  // Mandatory cross-browser fullscreen gate + live listener
   useEffect(() => {
-    const isStandaloneApp =
-      window.matchMedia?.("(display-mode: standalone)").matches ||
-      (window.navigator as Navigator & { standalone?: boolean }).standalone === true;
+    const isStandalone = isStandaloneDisplayMode();
+    const canFs = supportsFullscreenApi();
 
-    const rootEl = document.documentElement;
-    const supportsFullscreen = typeof rootEl.requestFullscreen === "function";
-
-    if (isStandaloneApp || !supportsFullscreen) {
+    if (isStandalone) {
       setFsFallbackAllowed(true);
       setFsDismissed(true);
     } else {
-      // Avoid calling requestFullscreen() automatically without a user gesture,
-      // which triggers a browser permission error in iframes and Chrome.
       setFsFallbackAllowed(true);
+      if (!canFs) {
+        setFsBlockedMessage(
+          "Perangkat/browser ini membatasi Fullscreen API. Klik 'Lanjutkan Tanpa Fullscreen' atau gunakan mode layar penuh browser."
+        );
+      }
     }
 
-    const onFsChange = () => {
-      const active = Boolean(document.fullscreenElement);
+    const activeNow = isFullscreenActive();
+    setIsFullscreen(activeNow);
+    if (activeNow) setFsDismissed(true);
+
+    const removeListener = addFullscreenChangeListener(() => {
+      const active = isFullscreenActive();
       setIsFullscreen(active);
       if (active) {
+        setFsBlockedMessage(null);
         setFsDismissed(true);
-      } else if (!isStandaloneApp && supportsFullscreen) {
+      } else if (!isStandalone) {
         setFsDismissed(false);
       }
-    };
-    document.addEventListener("fullscreenchange", onFsChange);
+    });
 
     return () => {
-      document.removeEventListener("fullscreenchange", onFsChange);
+      removeListener();
     };
   }, []);
 
@@ -1516,28 +1532,44 @@ export default function App() {
     }
   }, []);
 
+  const handleToggleOpeningSound = useCallback(() => {
+    setOpeningSoundEnabled((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem("ty-visualizer-opening-sound-enabled", next ? "true" : "false");
+      } catch {
+        // ignore storage errors
+      }
+      showToast(
+        next
+          ? "Musik Opening diaktifkan permanen"
+          : "Musik Opening dimatikan permanen",
+      );
+      return next;
+    });
+  }, [showToast]);
+
   const handleEnterFullscreen = useCallback(() => {
-    const rootEl = document.documentElement;
-    if (typeof rootEl.requestFullscreen !== "function") {
-      setFsFallbackAllowed(true);
-      setFsDismissed(true);
-      return;
-    }
-    rootEl
-      .requestFullscreen()
-      .then(() => {
+    const canFs = supportsFullscreenApi();
+    void requestAppFullscreen().then((entered) => {
+      if (entered) {
+        setFsBlockedMessage(null);
         setIsFullscreen(true);
         setFsDismissed(true);
-      })
-      .catch(() => {
-        setFsFallbackAllowed(true);
-        showToast("Browser membatasi mode layar penuh — Anda dapat melanjutkan di jendela ini");
-      });
+        return;
+      }
+      setFsFallbackAllowed(true);
+      const msg = !canFs
+        ? "Browser/perangkat ini tidak mendukung Fullscreen API otomatis."
+        : "Mode layar penuh diblokir oleh browser atau iframe. Anda bisa mencoba lagi atau lanjut di jendela ini.";
+      setFsBlockedMessage(msg);
+      showToast(msg);
+    });
   }, [showToast]);
 
   const handleToggleFullscreen = useCallback(() => {
-    if (document.fullscreenElement) {
-      void document.exitFullscreen().catch(() => {});
+    if (isFullscreenActive()) {
+      void exitAppFullscreen();
     } else {
       handleEnterFullscreen();
     }
@@ -3120,6 +3152,8 @@ export default function App() {
         lastSavedAt={lastSavedAt}
         savedProjects={savedProjects}
         openingSoundName={openingSoundName}
+        openingSoundEnabled={openingSoundEnabled}
+        onToggleOpeningSound={handleToggleOpeningSound}
         onAspectRatioChange={(ratio) => updateState({ aspectRatio: ratio })}
         onThemeModeChange={(mode) => updateState({ themeMode: mode })}
         onThemeAccentChange={(accent) => updateState({ themeAccent: accent })}
@@ -3366,6 +3400,11 @@ export default function App() {
         durationSec={audioFile ? activeTrimRange.duration : duration}
         resolution={exportSettings.resolution}
         fps={exportSettings.fps}
+        onChangeResolution={(res) => setExportSettings((prev) => ({ ...prev, resolution: res }))}
+        onChangeFps={(nextFps) => setExportSettings((prev) => ({ ...prev, fps: nextFps }))}
+        trimActive={activeTrimRange.isTrimmed}
+        trimStartSec={activeTrimRange.start}
+        trimEndSec={activeTrimRange.end}
         renderedVideos={renderedVideos}
         currentRenderSignature={currentRenderSignature}
         supportsFastExport={fastExportSupported}
@@ -3386,6 +3425,7 @@ export default function App() {
         <OpeningAnimation
           key={openingKey}
           customSoundFile={openingSoundFile}
+          soundEnabled={openingSoundEnabled}
           onComplete={() => setShowOpening(false)}
         />
       )}
@@ -3394,6 +3434,7 @@ export default function App() {
         <FullscreenGate
           onEnterFullscreen={handleEnterFullscreen}
           fallbackAllowed={fsFallbackAllowed}
+          blockedMessage={fsBlockedMessage}
           onContinueWithoutFullscreen={() => setFsDismissed(true)}
         />
       )}

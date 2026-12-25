@@ -71,10 +71,10 @@ export function VisualTab({ state, onUpdate, onApplyPreset }: VisualTabProps) {
         </div>
       </CollapsibleSection>
 
-      {/* 15 Visualizer Modes including Jedag Jedug, Kaleidoscope & DNA Helix */}
+      {/* 20 Visualizer Modes including Jedag Jedug, Mandala, Mountain Scape & Geometric Lattice */}
       <CollapsibleSection
         title="Mode Visualizer"
-        subtitle="15 mode termasuk Mandala & DNA Helix"
+        subtitle="20 mode termasuk Mandala, Aurora & Radar"
         icon={<Waves className="h-3.5 w-3.5" />}
         badge={
           <span className="rounded bg-zinc-800 px-1.5 py-0.5 font-mono-num text-[10px] text-zinc-300">
@@ -110,7 +110,7 @@ export function VisualTab({ state, onUpdate, onApplyPreset }: VisualTabProps) {
       {/* Independent Particle Animation Layer */}
       <CollapsibleSection
         title="Partikel Animasi"
-        subtitle="15 animasi partikel reaktif"
+        subtitle="20 animasi partikel reaktif"
         icon={<Sparkles className="h-3.5 w-3.5" />}
         badge={
           <span className="rounded bg-zinc-800 px-1.5 py-0.5 font-mono-num text-[10px] text-amber-300">

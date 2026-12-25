@@ -2,11 +2,12 @@ import { useState } from "react";
 import {
   AudioLines,
   BookOpen,
+  Cloud,
   Download,
   FolderOpen,
   Image as ImageIcon,
   Keyboard,
-  Palette,
+  Package,
   RotateCcw,
   Scissors,
   Search,
@@ -16,6 +17,7 @@ import {
   Sparkles,
   Subtitles,
   Type,
+  Volume2,
   Waves,
   X,
 } from "lucide-react";
@@ -52,16 +54,16 @@ const GUIDE_SECTIONS: GuideSection[] = [
   },
   {
     id: "visual",
-    title: "Tab Visual (19 Presets & 15 Mode)",
+    title: "Tab Visual (19 Presets, 20 Mode & 20 Partikel)",
     icon: AudioLines,
-    summary: "Atur gaya siap pakai, bentuk spektrum reaktif audio, lapisan partikel, dan palet warna.",
+    summary: "Atur gaya siap pakai, 20 bentuk spektrum reaktif audio, 20 partikel animasi, dan palet warna.",
     steps: [
-      "Quick Presets (19 gaya): Mencakup Melancholic Slow Rock, Jedag Jedug Viral, Neon Club, EDM Festival Kick, Classic Vinyl, Lo-Fi Night Rain, Cyberpunk Neon, Dark Trap Bass, Acoustic Cafe Warm, Synthwave Retro 80s, Chillhop Sunset, Epic Orchestral Gold, Midnight Jazz Club, Phonk Drift Red, Aurora Ballad Scroll, Mandala Zen Gold, Bioluminescent DNA, Cinema Noir Klasik, dan Minimalist Studio.",
-      "Mode Visualizer (15 mode): Jedag Jedug (Beat Drop), Radial + Ambient Dust, Radial Spectrum, Linear Audio Bars, Mirror Horizon, Dual Soundwave, Silk Ribbon, Orbit Rings, LED Equalizer, Pulse Sphere 3D, Prism Tunnel, Kaleidoscope Mandala, DNA Helix Wave, Particle Burst, dan Glowing Ring / Vinyl.",
-      "Partikel Animasi (15 jenis + Tanpa Partikel): Ambient Dust, Rising Embers, Snowfall, Starfield, Firefly Bokeh, Cinematic Rain, Radial Burst, Aurora Orbs, Falling Petals, Neon Bubbles, Stage Confetti, Electric Sparks, Musical Notes, Digital Rain, dan Nebula Dust.",
+      "Quick Presets (19 gaya): Melancholic Slow Rock, Jedag Jedug Viral, Neon Club, EDM Festival Kick, Classic Vinyl, Lo-Fi Night Rain, Cyberpunk Neon, Dark Trap Bass, Acoustic Cafe Warm, Synthwave Retro 80s, Chillhop Sunset, Epic Orchestral Gold, Midnight Jazz Club, Phonk Drift Red, Aurora Ballad Scroll, Mandala Zen Gold, Bioluminescent DNA, Cinema Noir Klasik, dan Minimalist Studio.",
+      "Mode Visualizer (20 mode): Jedag Jedug (Beat Drop), Radial + Ambient Dust, Radial Spectrum, Linear Audio Bars, Mirror Horizon, Dual Soundwave, Silk Ribbon, Orbit Rings, LED Equalizer, Pulse Sphere 3D, Prism Tunnel, Kaleidoscope Mandala, DNA Helix Wave, Particle Burst, Glowing Ring / Vinyl, Circular VU Bars, Neon Mountain Scape, Aurora Curtain, Heartbeat Radar, dan Geometric Lattice.",
+      "Partikel Animasi (20 jenis + Tanpa Partikel): Ambient Dust, Rising Embers, Snowfall, Starfield, Firefly Bokeh, Cinematic Rain, Radial Burst, Aurora Orbs, Falling Petals, Neon Bubbles, Stage Confetti, Electric Sparks, Musical Notes, Digital Rain, Nebula Dust, Floating Hearts, Autumn Leaves, Drifting Feathers, Holo Triangles, dan Diamond Glitter.",
+      "Tata Letak Responsif Otomatis (16:9, 9:16, 1:1): Setiap rasio menyesuaikan ukuran spektrum, posisi judul lagu/artis, lirik, watermark, dan badge sosial media secara otomatis agar tidak saling menimpa.",
       "Warna Partikel Ikuti Tema: Jika diaktifkan, warna partikel otomatis mengikuti warna aksen studio pilihan Anda.",
-      "Skema Warna Spektrum: Pilih mode Solid, Gradien 2-Warna, Gradien 3-Warna, atau Rainbow dengan color picker bebas.",
-      "Detail Spektrum: Atur Outer Glow / Bloom, Ketebalan Garis/Batang, Radius Lingkaran (untuk mode melingkar/radial/mandala), serta Mode Cermin pada Linear Audio Bars.",
+      "Skema Warna & Detail Spektrum: Pilih Solid, Gradien 2-Warna, Gradien 3-Warna, atau Rainbow. Atur Outer Glow / Bloom, Ketebalan Garis/Batang, Radius Lingkaran, serta Mode Cermin.",
     ],
   },
   {
@@ -87,7 +89,7 @@ const GUIDE_SECTIONS: GuideSection[] = [
       "Metadata Lagu: Edit Judul Lagu, Nama Artis (default TY MUSIC STUDIO), dan Watermark. Sesuaikan Posisi Vertikal Teks, Ukuran, Warna, Letter Spacing, serta tampil/sembunyi.",
       "25 Pilihan Font: Meliputi kategori Serif (Playfair, Cinzel, Cormorant, Fraunces, Lora, Merriweather), Sans-Serif (Plus Jakarta, Montserrat, Poppins, Raleway, Inter, Space Grotesk, Syne), Script/Kaligrafi (Caveat, Dancing Script, Satisfy, Great Vibes, Pacifico, Permanent Marker), Display (Oswald, Bebas Neue, Abril, Bungee, Righteous), dan Mono (JetBrains Mono).",
       "Logo & Emblem Tengah: Menggunakan logo monogram TY metalik sebagai default. Anda bisa mengunggah logo kustom, memilih posisi (Tengah, Kiri Atas, Kanan Atas, Kanan Bawah), bentuk (Lingkaran, Persegi, Asli), ukuran, dan warna pendaran (Glow).",
-      "Tampilkan Emblem Tengah: Pastikan aktif agar logo/monogram tetap tampil di semua 15 mode visualizer.",
+      "Tampilkan Emblem Tengah: Pastikan aktif agar logo/monogram tetap tampil di semua 20 mode visualizer.",
       "Badge Media Sosial: Isi username Instagram, TikTok, Facebook, dan YouTube agar ikon akun tampil otomatis di pojok kiri atas video. Pilih tata letak Susun (Vertikal) atau Baris (Horizontal) serta ukurannya.",
       "Preset Branding (Tersimpan): Simpan kombinasi identitas merek Anda (nama artis, logo, watermark, font, warna, badge sosmed) terpisah dari Quick Presets agar mudah dipakai ulang di banyak proyek lagu.",
     ],
@@ -164,6 +166,42 @@ const GUIDE_SECTIONS: GuideSection[] = [
       "Pintasan Upload Medsos: Di dialog selesai ekspor, tersedia tombol pintas menuju halaman upload YouTube, TikTok, Facebook, dan Instagram.",
     ],
     tip: "Gunakan rasio 9:16 untuk TikTok/Reels/Shorts, 16:9 untuk YouTube, dan 1:1 untuk Feed Instagram atau Facebook.",
+  },
+  {
+    id: "content_package",
+    title: "Content Package Export (.ZIP) & Cover Art Otomatis",
+    icon: Package,
+    summary: "Kemas video multi-rasio, audio asli, cover art tipografi otomatis, lirik, dan materi promosi dalam satu file ZIP.",
+    steps: [
+      "Klik tombol Paket ZIP di bilah atas untuk membuka Content Package Export.",
+      "Pilih Resolusi (720p, 1080p, 2K, 4K) dan Frame Rate (30 / 60 FPS) langsung di bagian 01_VIDEO, serta periksa keterangan Durasi Video (otomatis menampilkan rentang klip jika Audio Trimming aktif).",
+      "Video yang sudah dirender sesuai versi & resolusi aktif langsung digunakan ulang tanpa render ulang. Format yang belum tersedia memiliki tombol Render / Render Ulang langsung di dalam dialog.",
+      "03_COVER_ART (Desain Editorial Otomatis): Menghasilkan Cover_Art.jpg (1400×1400), YouTube_Thumbnail.jpg (1280×720), dan Social_Media_Cover.jpg (1080×1920) dengan komposisi tipografi Judul di tengah, Logo TY Music Studio di kanan atas, dan akun media sosial melintang dari kiri ke kanan di bagian bawah (bukan screenshot visualizer).",
+      "02_AUDIO menyimpan file audio asli tanpa kompresi ulang; 04_LYRICS menyediakan Lyrics.txt & Lyrics.srt; 05_PROMOTION berisi deskripsi YouTube, caption Instagram/Facebook/TikTok, dan hashtag siap pakai.",
+      "Klik Select All untuk memilih semua komponen, pantau estimasi ukuran ZIP, lalu tekan EXPORT CONTENT PACKAGE dan Download ZIP.",
+    ],
+  },
+  {
+    id: "opening_fullscreen",
+    title: "Musik Opening Permanen & Layar Penuh Wajib",
+    icon: Volume2,
+    summary: "Kontrol permanen suara opening di pojok kanan atas serta mode layar penuh lintas browser.",
+    steps: [
+      "Tombol Musik Opening di Pojok Kanan Atas: Klik ikon speaker di ujung kanan bilah atas untuk Menghidupkan (ON) atau Mematikan (OFF) suara opening secara permanen. Status ini tersimpan otomatis meski halaman dimuat ulang atau aplikasi ditutup.",
+      "Saat Musik Opening disetel OFF, animasi intro tetap tampil mulus tanpa suara. Saat disetel ON, jingle gitar pembuka (atau audio kustom Anda) aktif otomatis saat browser mengizinkan.",
+      "Mode Layar Penuh (Fullscreen): Aplikasi mendukung Fullscreen API standar serta vendor prefix (Safari/macOS/iPadOS/Android WebView). Jika browser memblokir fullscreen otomatis (misalnya dalam iframe), klik tombol Masuk Layar Penuh atau gunakan pintasan keyboard F.",
+    ],
+  },
+  {
+    id: "cloud_sync",
+    title: "Sinkronisasi Cloud Firestore ↔ Netlify",
+    icon: Cloud,
+    summary: "Simpan dan sinkronkan proyek serta Preset Branding secara otomatis antar perangkat dan deployment.",
+    steps: [
+      "Setiap perubahan proyek, lirik, preset branding, dan pengaturan studio disinkronkan secara otomatis ke Firebase Firestore.",
+      "Data tersinkronisasi dua arah antara AI Studio dan Netlify tanpa perlu ekspor/impor manual setiap kali berpindah perangkat.",
+      "Gunakan menu Proyek di bilah atas untuk melihat status sinkronisasi cloud, membuka proyek tersimpan, atau menyimpan proyek baru dengan nama khusus.",
+    ],
   },
   {
     id: "simpan",
@@ -271,7 +309,7 @@ export function GuideModal({ isOpen, onClose }: GuideModalProps) {
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Cari panduan (mis: scroll lirik, reverb, mandala, trim, batch export, audio proyek, reset)..."
+              placeholder="Cari panduan (mis: paket zip, cover art, musik opening, fullscreen, scroll lirik, reverb, trim, reset)..."
               className="w-full rounded-lg border border-white/10 bg-white/[0.04] py-2 pl-9 pr-3 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-amber-500/50 focus:outline-none"
             />
           </div>

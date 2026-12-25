@@ -17,7 +17,12 @@ export type VisualizerMode =
   | "frequency_dna"
   | "particles"
   | "vinyl"
-  | "jedag_jedug";
+  | "jedag_jedug"
+  | "circular_bars"
+  | "mountain_scape"
+  | "aurora_curtain"
+  | "heart_pulse"
+  | "geometric_lattice";
 
 export type ParticleType =
   | "none"
@@ -35,7 +40,12 @@ export type ParticleType =
   | "lightning"
   | "musical_notes"
   | "matrix"
-  | "nebula_sparks";
+  | "nebula_sparks"
+  | "hearts"
+  | "leaves"
+  | "feathers"
+  | "triangles"
+  | "glitter";
 
 export type ColorMode = "solid" | "gradient2" | "gradient3" | "rainbow";
 

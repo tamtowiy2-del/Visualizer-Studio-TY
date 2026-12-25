@@ -70,7 +70,7 @@ export function getActiveSocialBadges(state: SocialBadgeState): ActiveSocialBadg
   return active;
 }
 
-function drawRoundedRectPath(
+export function drawRoundedRectPath(
   ctx: CanvasRenderingContext2D,
   x: number,
   y: number,
@@ -88,7 +88,7 @@ function drawRoundedRectPath(
   ctx.closePath();
 }
 
-function drawPlatformIcon(
+export function drawPlatformIcon(
   ctx: CanvasRenderingContext2D,
   id: SocialPlatformId,
   cx: number,

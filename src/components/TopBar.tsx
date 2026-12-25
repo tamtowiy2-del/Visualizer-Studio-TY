@@ -17,6 +17,7 @@ import {
   Save,
   Trash2,
   Volume2,
+  VolumeX,
 } from "lucide-react";
 import { DEFAULT_LOGO_URL } from "../constants/presets";
 import type { AspectRatio, StudioState, ThemeAccentId, ThemeMode } from "../types/studio";
@@ -39,6 +40,8 @@ interface TopBarProps {
   lastSavedAt: number | null;
   savedProjects: SavedLibraryProject[];
   openingSoundName: string | null;
+  openingSoundEnabled?: boolean;
+  onToggleOpeningSound?: () => void;
   onAspectRatioChange: (ratio: AspectRatio) => void;
   onImportAudio: (file: File) => void;
   onImportLyrics: (file: File) => void;
@@ -95,6 +98,8 @@ export function TopBar({
   lastSavedAt,
   savedProjects,
   openingSoundName,
+  openingSoundEnabled = true,
+  onToggleOpeningSound,
   onAspectRatioChange,
   onImportAudio,
   onImportLyrics,
@@ -684,6 +689,36 @@ export function TopBar({
           <span className="hidden sm:inline">Export Video (MP4)</span>
           <span className="sm:hidden">Export</span>
         </button>
+
+        {/* Permanent Opening Music ON/OFF Toggle (Top-Right Corner) */}
+        {onToggleOpeningSound && (
+          <button
+            type="button"
+            data-testid="opening-sound-toggle-btn"
+            aria-pressed={openingSoundEnabled}
+            aria-label={openingSoundEnabled ? "Matikan musik opening" : "Aktifkan musik opening"}
+            title={
+              openingSoundEnabled
+                ? "Musik Opening: AKTIF (tersimpan permanen) — klik untuk mematikan"
+                : "Musik Opening: MATI (tersimpan permanen) — klik untuk mengaktifkan"
+            }
+            onClick={onToggleOpeningSound}
+            className={`inline-flex h-8.5 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border px-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
+              openingSoundEnabled
+                ? "border-amber-500/50 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25"
+                : "border-zinc-700/80 bg-zinc-900 text-zinc-500 hover:border-zinc-600 hover:text-zinc-300"
+            }`}
+          >
+            {openingSoundEnabled ? (
+              <Volume2 className="h-3.5 w-3.5 text-amber-400" />
+            ) : (
+              <VolumeX className="h-3.5 w-3.5 text-zinc-500" />
+            )}
+            <span className="hidden xl:inline">
+              Opening {openingSoundEnabled ? "ON" : "OFF"}
+            </span>
+          </button>
+        )}
       </div>
     </header>
   );

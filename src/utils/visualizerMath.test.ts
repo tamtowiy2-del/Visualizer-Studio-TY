@@ -237,9 +237,10 @@ test("all 15 logo beat motions and 15 background beat motions behave cleanly wit
   }
 });
 
-test("expanded catalog counts match 15 modes, 19 presets, 20 lyric animations, and 15/15 beat motions", async () => {
+test("expanded catalog counts match 20 modes, 20 animated particles, 19 presets, 20 lyric animations, and 15/15 beat motions", async () => {
   const presets = await import("../constants/presets");
-  assert.equal(presets.VISUALIZER_MODES.length, 15);
+  assert.equal(presets.VISUALIZER_MODES.length, 20);
+  assert.equal(presets.PARTICLE_TYPES.filter((p) => p.id !== "none").length, 20);
   assert.equal(presets.QUICK_PRESETS.length, 19);
   assert.equal(presets.LYRIC_ANIMATIONS.length, 20);
   assert.equal(presets.BG_BEAT_MOTIONS.length, 15);

@@ -3,6 +3,7 @@ import {
   AlertCircle,
   Check,
   CheckSquare,
+  Clock,
   Download,
   FileJson,
   FileText,
@@ -41,6 +42,7 @@ import {
 import { COVER_ART_SPECS, generateCoverArtBundle } from "../utils/coverArtGenerator";
 import { formatTime } from "../utils/lrc";
 import { formatStorageBytes } from "../utils/studioStorage";
+import { getExportDimensions } from "../utils/visualizerMath";
 import {
   buildStoreZipBlob,
   estimateZipOverheadBytes,
@@ -57,6 +59,11 @@ interface ContentPackageModalProps {
   durationSec: number;
   resolution: ExportResolution;
   fps: ExportFps;
+  onChangeResolution?: (res: ExportResolution) => void;
+  onChangeFps?: (fps: ExportFps) => void;
+  trimActive?: boolean;
+  trimStartSec?: number;
+  trimEndSec?: number;
   renderedVideos: Partial<Record<AspectRatio, RenderedVideoArtifact>>;
   currentRenderSignature: string;
   supportsFastExport: boolean;
@@ -72,6 +79,13 @@ interface ContentPackageModalProps {
 }
 
 const ALL_RATIOS: AspectRatio[] = ["16:9", "9:16", "1:1"];
+const RESOLUTION_OPTIONS: Array<{ id: ExportResolution; label: string }> = [
+  { id: "720p", label: "720p HD" },
+  { id: "1080p", label: "1080p FHD" },
+  { id: "2k", label: "2K QHD" },
+  { id: "4k", label: "4K UHD" },
+];
+const FPS_OPTIONS: ExportFps[] = [30, 60];
 
 export function ContentPackageModal({
   isOpen,
@@ -83,6 +97,11 @@ export function ContentPackageModal({
   durationSec,
   resolution,
   fps,
+  onChangeResolution,
+  onChangeFps,
+  trimActive = false,
+  trimStartSec = 0,
+  trimEndSec = 0,
   renderedVideos,
   currentRenderSignature,
   supportsFastExport,
@@ -542,20 +561,84 @@ export function ContentPackageModal({
 
           {/* 01_VIDEO */}
           <section className="rounded-lg border border-zinc-800/90 bg-zinc-950/50 p-3">
-            <div className="mb-2 flex items-center justify-between gap-2">
+            <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-xs font-semibold text-zinc-100">
                 <Film className="h-3.5 w-3.5 text-amber-400" />
                 <span>01_VIDEO</span>
                 <span className="text-[10px] font-normal text-zinc-500">
-                  {resolution.toUpperCase()} · {fps} FPS · Tanpa kompresi ulang
+                  Tanpa kompresi ulang
+                </span>
+              </div>
+              <div
+                data-testid="package-video-duration"
+                className="inline-flex items-center gap-1 rounded border border-zinc-800 bg-zinc-900/90 px-2 py-0.5 font-mono-num text-[10px] text-zinc-300"
+              >
+                <Clock className="h-3 w-3 text-amber-400" />
+                <span>
+                  Durasi: {durationSec > 0 ? formatTime(durationSec) : "00:00"}
+                  {trimActive && trimEndSec > trimStartSec
+                    ? ` (Klip ${formatTime(trimStartSec)}–${formatTime(trimEndSec)})`
+                    : durationSec > 0
+                      ? " (Penuh)"
+                      : ""}
                 </span>
               </div>
             </div>
+
+            {/* Resolution & FPS Picker */}
+            <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 rounded-md border border-zinc-800/80 bg-zinc-900/70 px-2.5 py-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="mr-0.5 text-[10px] font-medium text-zinc-400">Resolusi:</span>
+                {RESOLUTION_OPTIONS.map((opt) => {
+                  const active = resolution === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      data-testid={`package-res-${opt.id}`}
+                      disabled={busy || !onChangeResolution}
+                      onClick={() => onChangeResolution?.(opt.id)}
+                      className={`h-6 rounded border px-2 text-[10px] font-semibold transition-colors disabled:opacity-50 ${
+                        active
+                          ? "border-amber-500/70 bg-amber-500/20 text-amber-200"
+                          : "border-zinc-700/80 bg-zinc-950/60 text-zinc-400 hover:border-zinc-600 hover:text-zinc-200"
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="flex items-center gap-1">
+                <span className="mr-0.5 text-[10px] font-medium text-zinc-400">FPS:</span>
+                {FPS_OPTIONS.map((f) => {
+                  const active = fps === f;
+                  return (
+                    <button
+                      key={f}
+                      type="button"
+                      data-testid={`package-fps-${f}`}
+                      disabled={busy || !onChangeFps}
+                      onClick={() => onChangeFps?.(f)}
+                      className={`h-6 rounded border px-2 font-mono-num text-[10px] font-semibold transition-colors disabled:opacity-50 ${
+                        active
+                          ? "border-amber-500/70 bg-amber-500/20 text-amber-200"
+                          : "border-zinc-700/80 bg-zinc-950/60 text-zinc-400 hover:border-zinc-600 hover:text-zinc-200"
+                      }`}
+                    >
+                      {f}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
             <div className="space-y-1.5">
               {videoAvailability.map((v) => {
                 const spec = VIDEO_PACKAGE_SPECS[v.ratio];
                 const checked = selection[spec.selectionKey];
                 const isRenderingThis = renderingVideoRatio === v.ratio;
+                const dims = getExportDimensions(v.ratio, resolution);
                 return (
                   <div
                     key={v.ratio}
@@ -575,6 +658,9 @@ export function ContentPackageModal({
                         </div>
                         <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-zinc-400">
                           <span>{spec.platform}</span>
+                          <span className="font-mono-num text-zinc-500">
+                            · {dims.width}×{dims.height} ({fps}fps)
+                          </span>
                           {v.artifact && (
                             <span className="font-mono-num text-zinc-300">
                               · {formatStorageBytes(v.artifact.blob.size)}
@@ -585,7 +671,7 @@ export function ContentPackageModal({
                               <Check className="h-2.5 w-2.5" /> Tersedia (Siap Pakai)
                             </span>
                           ) : v.status === "stale" ? (
-                            <span className="text-amber-300">· Versi proyek berubah</span>
+                            <span className="text-amber-300">· Resolusi/proyek berubah</span>
                           ) : (
                             <span className="text-zinc-500">· Belum dirender</span>
                           )}
@@ -670,7 +756,7 @@ export function ContentPackageModal({
               <ImageIcon className="h-3.5 w-3.5 text-amber-400" />
               <span>03_COVER_ART</span>
               <span className="text-[10px] font-normal text-zinc-500">
-                JPEG HD otomatis dari kanvas proyek
+                Desain otomatis: Judul di tengah, Logo kanan atas &amp; Sosmed di bawah
               </span>
             </div>
             <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-3">

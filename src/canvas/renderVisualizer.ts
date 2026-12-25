@@ -353,15 +353,23 @@ export class VisualizerRenderer {
       });
     }
 
-    // 3. Visualizer Core
+    // 3. Visualizer Core — aspect-ratio aware safe framing so elements never collide in 9:16 or 1:1
     const isPortrait = height > width * 1.15;
-    const centerY =
-      state.visualizerMode === "bars" || state.visualizerMode === "led_matrix"
-        ? height * (isPortrait ? 0.52 : 0.53)
-        : height * (isPortrait ? 0.41 : 0.425);
+    const isSquare = !isPortrait && height >= width * 0.85;
+    const hasBottomLyrics = state.showLyrics && lyrics.length > 0 && state.lyricPosition === "bottom";
+    const hasTopLyrics = state.showLyrics && lyrics.length > 0 && state.lyricPosition === "top";
+    const isBarMode =
+      state.visualizerMode === "bars" ||
+      state.visualizerMode === "led_matrix" ||
+      state.visualizerMode === "mountain_scape" ||
+      state.visualizerMode === "aurora_curtain";
+    const centerY = isBarMode
+      ? height * (isPortrait ? 0.455 : isSquare ? 0.44 : 0.5)
+      : height * (isPortrait ? (hasTopLyrics ? 0.41 : 0.385) : isSquare ? 0.39 : hasBottomLyrics ? 0.41 : 0.435);
     const centerX = width * 0.5;
+    const radiusRatio = isPortrait ? 0.21 : isSquare ? 0.195 : 0.215;
     const baseRadius =
-      Math.min(width, height) * (isPortrait ? 0.24 : 0.225) * state.radialRadius;
+      Math.min(width, height) * radiusRatio * state.radialRadius;
 
     const specCount = Math.max(32, Math.min(96, Math.floor(freqData.length / 2) || 48));
     const spectrum = new Float32Array(specCount);
@@ -478,12 +486,72 @@ export class VisualizerRenderer {
           state,
         });
         break;
+      case "circular_bars":
+        this.drawCircularBars({
+          ctx,
+          centerX,
+          centerY,
+          baseRadius,
+          scale,
+          elapsedSec,
+          spectrum,
+          state,
+        });
+        break;
+      case "mountain_scape":
+        this.drawMountainScape({
+          ctx,
+          width,
+          height,
+          centerY,
+          scale,
+          elapsedSec,
+          spectrum,
+          state,
+        });
+        break;
+      case "aurora_curtain":
+        this.drawAuroraCurtain({
+          ctx,
+          width,
+          height,
+          centerY,
+          scale,
+          elapsedSec,
+          spectrum,
+          state,
+        });
+        break;
+      case "heart_pulse":
+        this.drawHeartPulse({
+          ctx,
+          centerX,
+          centerY,
+          baseRadius,
+          scale,
+          elapsedSec,
+          spectrum,
+          state,
+        });
+        break;
+      case "geometric_lattice":
+        this.drawGeometricLattice({
+          ctx,
+          centerX,
+          centerY,
+          baseRadius,
+          scale,
+          elapsedSec,
+          spectrum,
+          state,
+        });
+        break;
       case "particles":
       default:
         break;
     }
 
-    // 3b. Unified Center Logo & Emblem overlay (visible across ALL 15 visualizer modes)
+    // 3b. Unified Center Logo & Emblem overlay (visible across ALL 20 visualizer modes)
     if (
       state.logoPlacement === "center" &&
       (Boolean(logoImageEl && logoImageEl.complete && logoImageEl.naturalWidth > 0) ||
@@ -494,7 +562,7 @@ export class VisualizerRenderer {
           ? baseRadius * 0.42
           : state.visualizerMode === "orbit_rings"
             ? baseRadius * 0.72
-            : state.visualizerMode === "bars" || state.visualizerMode === "led_matrix"
+            : isBarMode
               ? baseRadius * 0.62
               : baseRadius * 0.84;
       this.drawCenterEmblem(
@@ -521,9 +589,12 @@ export class VisualizerRenderer {
       isLight: state.themeMode === "light",
     });
 
-    // 5. Text Metadata
+    // 5. Text Metadata (receives lyrics info so Title/Artist never overlap Bottom/Top/Center lyrics)
     if (state.showSongMetadata) {
-      this.drawMetadata(ctx, width, height, scale, centerY, baseRadius, state);
+      this.drawMetadata(ctx, width, height, scale, centerY, baseRadius, state, {
+        hasLyrics: state.showLyrics && lyrics.length > 0,
+        hasCornerLogo: Boolean(logoImageEl && state.logoPlacement !== "center"),
+      });
     }
 
     // 6. Synced Lyrics Overlay (with Karaoke, Typewriter, Blur Reveal, Scale Pulse)
@@ -1011,6 +1082,131 @@ export class VisualizerRenderer {
         ctx.beginPath();
         ctx.arc(px, py, nr, 0, Math.PI * 2);
         ctx.fill();
+        continue;
+      } else if (particleType === "hearts") {
+        p.y -= (0.028 + p.speedY * 1.15) * state.particleSpeed * energyBoost * dt;
+        p.x += Math.sin(elapsedSec * 1.4 + p.twinklePhase) * 0.02 * state.particleSpeed * dt;
+        if (p.y < -0.08) {
+          p.y = 1.06;
+          p.x = (p.x + 0.39) % 1;
+        }
+        if (i > Math.min(54, count)) continue;
+        const px = p.x * width;
+        const py = p.y * height;
+        const hs = (5.5 + p.radius * 3.1 + this.smoothBass * 2.5) * scale;
+        ctx.save();
+        ctx.translate(px, py);
+        ctx.rotate(Math.sin(elapsedSec * 1.6 + p.twinklePhase) * 0.22);
+        ctx.fillStyle = useTheme ? (i % 2 === 0 ? pPrimary : pSecondary) : (i % 2 === 0 ? "#fb7185" : state.colorSecondary);
+        ctx.globalAlpha = Math.min(0.82, p.alpha * twinkle * 0.82);
+        ctx.beginPath();
+        ctx.moveTo(0, hs * 0.35);
+        ctx.bezierCurveTo(-hs * 1.15, -hs * 0.45, -hs * 0.6, -hs * 1.35, 0, -hs * 0.55);
+        ctx.bezierCurveTo(hs * 0.6, -hs * 1.35, hs * 1.15, -hs * 0.45, 0, hs * 0.35);
+        ctx.fill();
+        ctx.restore();
+        continue;
+      } else if (particleType === "leaves") {
+        p.y += (0.036 + p.speedY * 1.35) * state.particleSpeed * dt;
+        p.x += Math.sin(elapsedSec * 1.5 + p.twinklePhase) * 0.048 * state.particleSpeed * dt;
+        if (p.y > 1.08) {
+          p.y = -0.06;
+          p.x = (p.x + 0.47) % 1;
+        }
+        const px = p.x * width;
+        const py = p.y * height;
+        const lw = (5.5 + p.radius * 3.4) * scale;
+        const lh = lw * 0.52;
+        const leafPalette = useTheme ? [pPrimary, pSecondary, pTertiary] : ["#f97316", "#d97706", "#ef4444", "#fbbf24"];
+        ctx.save();
+        ctx.translate(px, py);
+        ctx.rotate(elapsedSec * 1.7 + p.twinklePhase);
+        ctx.scale(0.65 + 0.35 * Math.cos(elapsedSec * 2.2 + p.twinklePhase), 1);
+        ctx.fillStyle = leafPalette[i % leafPalette.length];
+        ctx.globalAlpha = Math.min(0.85, p.alpha * 0.82);
+        ctx.beginPath();
+        ctx.moveTo(-lw, 0);
+        ctx.quadraticCurveTo(0, -lh * 1.4, lw, 0);
+        ctx.quadraticCurveTo(0, lh * 1.4, -lw, 0);
+        ctx.fill();
+        ctx.restore();
+        continue;
+      } else if (particleType === "feathers") {
+        p.y += (0.022 + p.speedY * 0.95) * state.particleSpeed * dt;
+        p.x += Math.sin(elapsedSec * 1.15 + p.twinklePhase) * 0.055 * state.particleSpeed * dt;
+        if (p.y > 1.08) {
+          p.y = -0.07;
+          p.x = (p.x + 0.33) % 1;
+        }
+        if (i > Math.min(46, count)) continue;
+        const px = p.x * width;
+        const py = p.y * height;
+        const fl = (9 + p.radius * 4.5) * scale;
+        ctx.save();
+        ctx.translate(px, py);
+        ctx.rotate(Math.sin(elapsedSec * 1.2 + p.twinklePhase) * 0.55 - 0.3);
+        ctx.globalAlpha = Math.min(0.68, p.alpha * 0.68);
+        ctx.fillStyle = useTheme ? pSecondary : isLightVideo ? "#475569" : "#f8fafc";
+        ctx.beginPath();
+        ctx.ellipse(0, 0, fl, fl * 0.24, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = useTheme ? pPrimary : rgbaString(isLightVideo ? "#0f172a" : "#ffffff", 0.55);
+        ctx.lineWidth = Math.max(0.8, 1 * scale);
+        ctx.beginPath();
+        ctx.moveTo(-fl * 1.18, 0);
+        ctx.lineTo(fl * 0.95, 0);
+        ctx.stroke();
+        ctx.restore();
+        continue;
+      } else if (particleType === "triangles") {
+        p.y -= (0.026 + p.speedY * 1.25) * state.particleSpeed * dt;
+        p.x += Math.cos(elapsedSec * 0.8 + p.twinklePhase) * 0.018 * state.particleSpeed * dt;
+        if (p.y < -0.08) {
+          p.y = 1.06;
+          p.x = (p.x + 0.41) % 1;
+        }
+        const px = p.x * width;
+        const py = p.y * height;
+        const tr = (5 + p.radius * 3.5 + this.smoothBass * 2.5) * scale;
+        ctx.save();
+        ctx.translate(px, py);
+        ctx.rotate(elapsedSec * (0.9 + (i % 4) * 0.25) + p.twinklePhase);
+        ctx.strokeStyle = samplePaletteColor(p.colorStop, useTheme ? "gradient3" : state.colorMode, pPrimary, pSecondary, pTertiary, elapsedSec * 0.35);
+        ctx.lineWidth = Math.max(1.1, 1.45 * scale);
+        ctx.globalAlpha = Math.min(0.84, p.alpha * twinkle * 0.85);
+        ctx.beginPath();
+        ctx.moveTo(0, -tr);
+        ctx.lineTo(tr * 0.866, tr * 0.5);
+        ctx.lineTo(-tr * 0.866, tr * 0.5);
+        ctx.closePath();
+        ctx.stroke();
+        ctx.restore();
+        continue;
+      } else if (particleType === "glitter") {
+        p.y += (0.014 + p.speedY * 0.55) * state.particleSpeed * dt;
+        if (p.y > 1.05) {
+          p.y = -0.05;
+          p.x = (p.x + 0.618) % 1;
+        }
+        const px = p.x * width;
+        const py = p.y * height;
+        const sparkTwinkle = Math.pow(Math.max(0, Math.sin(elapsedSec * 4.2 + p.twinklePhase)), 3);
+        if (sparkTwinkle < 0.08) continue;
+        const sr = (4 + p.radius * 3.6 + this.beatImpulse * 4.2) * scale * (0.65 + sparkTwinkle * 0.65);
+        ctx.save();
+        ctx.translate(px, py);
+        ctx.rotate(p.twinklePhase * 0.3 + elapsedSec * 0.6);
+        ctx.fillStyle = i % 3 === 0 ? "#ffffff" : (useTheme ? pPrimary : state.colorSecondary);
+        ctx.globalAlpha = Math.min(0.96, p.alpha * sparkTwinkle * 1.15);
+        ctx.beginPath();
+        ctx.moveTo(0, -sr);
+        ctx.quadraticCurveTo(sr * 0.14, -sr * 0.14, sr, 0);
+        ctx.quadraticCurveTo(sr * 0.14, sr * 0.14, 0, sr);
+        ctx.quadraticCurveTo(-sr * 0.14, sr * 0.14, -sr, 0);
+        ctx.quadraticCurveTo(-sr * 0.14, -sr * 0.14, 0, -sr);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
         continue;
       } else if (particleType === "snow") {
         p.y += (0.022 + p.speedY * 0.85) * state.particleSpeed * dt;
@@ -2126,6 +2322,307 @@ export class VisualizerRenderer {
     ctx.restore();
   }
 
+  private drawCircularBars(params: {
+    ctx: CanvasRenderingContext2D;
+    centerX: number;
+    centerY: number;
+    baseRadius: number;
+    scale: number;
+    elapsedSec: number;
+    spectrum: Float32Array;
+    state: StudioState;
+  }): void {
+    const { ctx, centerX, centerY, baseRadius, scale, elapsedSec, spectrum, state } = params;
+    const segments = 6;
+    const barCount = 48;
+    const innerR = baseRadius * (0.98 + this.smoothBass * 0.08);
+    const maxLen = Math.min(baseRadius * 0.64, 130 * scale);
+    const segLen = maxLen / segments;
+    const segGap = segLen * 0.24;
+    const arcStep = (Math.PI * 2) / barCount;
+
+    ctx.save();
+    ctx.translate(centerX, centerY);
+    for (let i = 0; i < barCount; i += 1) {
+      const sym = i < barCount / 2 ? i : barCount - 1 - i;
+      const specIdx = Math.min(spectrum.length - 1, Math.floor((sym / (barCount / 2)) * (spectrum.length - 1)));
+      const val = Math.min(1, spectrum[specIdx] ?? 0);
+      const activeSegs = Math.max(1, Math.round(val * segments));
+      const angle = i * arcStep - Math.PI / 2;
+      const col = samplePaletteColor(sym / (barCount / 2), state.colorMode, state.colorPrimary, state.colorSecondary, state.colorTertiary, elapsedSec * 0.35);
+
+      ctx.save();
+      ctx.rotate(angle);
+      const barW = Math.max(3, Math.min(10 * scale, innerR * arcStep * 0.62));
+      for (let s = 0; s < activeSegs; s += 1) {
+        const y0 = innerR + s * segLen;
+        ctx.fillStyle = s === activeSegs - 1 ? state.colorSecondary : col;
+        ctx.globalAlpha = 0.55 + (s / segments) * 0.45;
+        this.roundRect(ctx, -barW / 2, y0, barW, Math.max(2, segLen - segGap), 2 * scale);
+        ctx.fill();
+      }
+      // Glowing peak dot
+      ctx.globalAlpha = 0.92;
+      ctx.fillStyle = "#ffffff";
+      ctx.beginPath();
+      ctx.arc(0, innerR + activeSegs * segLen + 4 * scale, Math.max(1.5, 2.2 * scale), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
+  private drawMountainScape(params: {
+    ctx: CanvasRenderingContext2D;
+    width: number;
+    height: number;
+    centerY: number;
+    scale: number;
+    elapsedSec: number;
+    spectrum: Float32Array;
+    state: StudioState;
+  }): void {
+    const { ctx, width, height, centerY, scale, elapsedSec, spectrum, state } = params;
+    const isPortrait = height > width * 1.15;
+    const horizonY = centerY + (isPortrait ? height * 0.04 : height * 0.05);
+    const layers = 4;
+    const ridgeW = width * 0.92;
+    const startX = (width - ridgeW) / 2;
+    const maxAmp = (isPortrait ? 92 : 128) * scale;
+
+    ctx.save();
+    // Horizon glow sun
+    const sunR = Math.min(width, height) * 0.14 * (1 + this.smoothBass * 0.08);
+    const sunGrad = ctx.createRadialGradient(width / 2, horizonY - sunR * 0.25, 0, width / 2, horizonY - sunR * 0.25, sunR * 1.6);
+    sunGrad.addColorStop(0, rgbaString(state.colorSecondary, 0.55));
+    sunGrad.addColorStop(0.55, rgbaString(state.colorPrimary, 0.24));
+    sunGrad.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = sunGrad;
+    ctx.beginPath();
+    ctx.arc(width / 2, horizonY - sunR * 0.25, sunR * 1.6, 0, Math.PI * 2);
+    ctx.fill();
+
+    for (let l = layers - 1; l >= 0; l -= 1) {
+      const layerFrac = l / (layers - 1);
+      const baseY = horizonY + (layers - 1 - l) * 18 * scale - l * 10 * scale;
+      const amp = maxAmp * (0.45 + (1 - layerFrac) * 0.6);
+      const steps = 40;
+      const color = samplePaletteColor(layerFrac, state.colorMode, state.colorPrimary, state.colorSecondary, state.colorTertiary, elapsedSec * 0.22);
+
+      ctx.beginPath();
+      ctx.moveTo(startX, baseY + 12 * scale);
+      for (let i = 0; i <= steps; i += 1) {
+        const t = i / steps;
+        const sym = 1 - Math.abs(t * 2 - 1);
+        const sIdx = Math.min(spectrum.length - 1, Math.floor((sym * 0.9) * (spectrum.length - 1)));
+        const peak = (spectrum[sIdx] ?? 0) * Math.pow(sym, 0.55);
+        const ridgeWave = Math.sin(t * Math.PI * (3 + l) + elapsedSec * (0.4 + l * 0.15)) * 0.18;
+        const x = startX + t * ridgeW;
+        const y = baseY - Math.max(4 * scale, (peak + ridgeWave) * amp * (0.72 + this.smoothBass * 0.35));
+        ctx.lineTo(x, y);
+      }
+      ctx.lineTo(startX + ridgeW, baseY + 12 * scale);
+      ctx.closePath();
+
+      const fillGrad = ctx.createLinearGradient(0, baseY - amp, 0, baseY + 14 * scale);
+      fillGrad.addColorStop(0, rgbaString(color, 0.38 - layerFrac * 0.16));
+      fillGrad.addColorStop(1, rgbaString("#09090b", 0.72));
+      ctx.fillStyle = fillGrad;
+      ctx.fill();
+
+      ctx.strokeStyle = rgbaString(color, 0.85 - layerFrac * 0.25);
+      ctx.lineWidth = Math.max(1.4, (2.6 - layerFrac * 0.8) * scale);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  private drawAuroraCurtain(params: {
+    ctx: CanvasRenderingContext2D;
+    width: number;
+    height: number;
+    centerY: number;
+    scale: number;
+    elapsedSec: number;
+    spectrum: Float32Array;
+    state: StudioState;
+  }): void {
+    const { ctx, width, height, centerY, scale, elapsedSec, spectrum, state } = params;
+    const rays = 56;
+    const spanW = width * 0.92;
+    const startX = (width - spanW) / 2;
+    const stepX = spanW / (rays - 1);
+    const maxH = Math.min(height * 0.36, 280 * scale);
+
+    ctx.save();
+    for (let i = 0; i < rays; i += 1) {
+      const t = i / (rays - 1);
+      const sym = 1 - Math.abs(t * 2 - 1);
+      const sIdx = Math.min(spectrum.length - 1, Math.floor(sym * (spectrum.length - 1)));
+      const e = spectrum[sIdx] ?? 0;
+      const sway = Math.sin(t * 8 + elapsedSec * 1.1) * 18 * scale;
+      const x = startX + i * stepX;
+      const h = (38 + e * maxH + this.smoothBass * 28 * scale) * (0.55 + sym * 0.5);
+      const topY = centerY - h * 0.62 + sway;
+      const botY = centerY + h * 0.38 + sway * 0.4;
+      const col = samplePaletteColor(t, state.colorMode, state.colorPrimary, state.colorSecondary, state.colorTertiary, elapsedSec * 0.25);
+
+      const grad = ctx.createLinearGradient(x, topY, x, botY);
+      grad.addColorStop(0, rgbaString(col, 0));
+      grad.addColorStop(0.32, rgbaString(col, 0.25 + e * 0.52));
+      grad.addColorStop(0.7, rgbaString(state.colorSecondary, 0.32 + e * 0.45));
+      grad.addColorStop(1, rgbaString(state.colorSecondary, 0));
+
+      ctx.strokeStyle = grad;
+      ctx.lineWidth = Math.max(2, stepX * (0.68 + e * 0.35));
+      ctx.beginPath();
+      ctx.moveTo(x, topY);
+      ctx.lineTo(x + sway * 0.28, botY);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  private drawHeartPulse(params: {
+    ctx: CanvasRenderingContext2D;
+    centerX: number;
+    centerY: number;
+    baseRadius: number;
+    scale: number;
+    elapsedSec: number;
+    spectrum: Float32Array;
+    state: StudioState;
+  }): void {
+    const { ctx, centerX, centerY, baseRadius, scale, elapsedSec, spectrum, state } = params;
+    const outerR = baseRadius * (1.28 + this.smoothBass * 0.14);
+
+    ctx.save();
+    ctx.translate(centerX, centerY);
+
+    // Concentric radar rings
+    for (let r = 1; r <= 3; r += 1) {
+      ctx.strokeStyle = rgbaString(state.colorPrimary, 0.28 - r * 0.06);
+      ctx.lineWidth = Math.max(1, 1.5 * scale);
+      ctx.beginPath();
+      ctx.arc(0, 0, outerR * (r / 3), 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Sweeping radar beam
+    const sweepAngle = elapsedSec * 1.45;
+    ctx.strokeStyle = rgbaString(state.colorSecondary, 0.85);
+    ctx.lineWidth = Math.max(1.5, 2.2 * scale);
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(Math.cos(sweepAngle) * outerR, Math.sin(sweepAngle) * outerR);
+    ctx.stroke();
+
+    // Circular ECG waveform trace
+    const pts = 96;
+    ctx.beginPath();
+    for (let i = 0; i <= pts; i += 1) {
+      const idx = i % pts;
+      const angle = (idx / pts) * Math.PI * 2 - Math.PI / 2;
+      const sym = idx < pts / 2 ? idx : pts - idx;
+      const sIdx = Math.min(spectrum.length - 1, Math.floor((sym / (pts / 2)) * (spectrum.length - 1)));
+      const val = spectrum[sIdx] ?? 0;
+      const sharp = Math.pow(val, 1.5) * (idx % 3 === 0 ? 1.25 : 0.45);
+      const rad = outerR * 0.78 + (sharp - 0.18) * baseRadius * 0.46;
+      const x = Math.cos(angle) * rad;
+      const y = Math.sin(angle) * rad;
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.closePath();
+    ctx.strokeStyle = state.colorPrimary;
+    ctx.lineWidth = Math.max(2, state.barThickness * scale * 1.05);
+    if (state.glowIntensity > 0.1) {
+      ctx.shadowColor = state.colorPrimary;
+      ctx.shadowBlur = 16 * state.glowIntensity * scale;
+    }
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+
+    // Crosshair accents
+    ctx.strokeStyle = rgbaString(state.colorSecondary, 0.22);
+    ctx.lineWidth = Math.max(1, 1.2 * scale);
+    ctx.beginPath();
+    ctx.moveTo(-outerR * 1.06, 0);
+    ctx.lineTo(outerR * 1.06, 0);
+    ctx.moveTo(0, -outerR * 1.06);
+    ctx.lineTo(0, outerR * 1.06);
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  private drawGeometricLattice(params: {
+    ctx: CanvasRenderingContext2D;
+    centerX: number;
+    centerY: number;
+    baseRadius: number;
+    scale: number;
+    elapsedSec: number;
+    spectrum: Float32Array;
+    state: StudioState;
+  }): void {
+    const { ctx, centerX, centerY, baseRadius, scale, elapsedSec, spectrum, state } = params;
+    const layers = 3;
+    const sides = 8;
+
+    ctx.save();
+    ctx.translate(centerX, centerY);
+
+    for (let l = 0; l < layers; l += 1) {
+      const layerR = baseRadius * (0.72 + l * 0.31) * (1 + this.smoothBass * (0.06 + l * 0.03));
+      const rot = elapsedSec * (l % 2 === 0 ? 0.24 : -0.19) + l * 0.35;
+      const nodes: Array<{ x: number; y: number }> = [];
+
+      for (let i = 0; i < sides; i += 1) {
+        const sIdx = Math.min(spectrum.length - 1, Math.floor(((i + l * 3) % sides) / sides * (spectrum.length - 1)));
+        const boost = (spectrum[sIdx] ?? 0) * baseRadius * 0.32;
+        const a = rot + (i / sides) * Math.PI * 2;
+        nodes.push({
+          x: Math.cos(a) * (layerR + boost),
+          y: Math.sin(a) * (layerR + boost),
+        });
+      }
+
+      const col = samplePaletteColor(l / (layers - 1), state.colorMode, state.colorPrimary, state.colorSecondary, state.colorTertiary, elapsedSec * 0.25);
+      ctx.strokeStyle = rgbaString(col, 0.72 - l * 0.14);
+      ctx.lineWidth = Math.max(1.2, (2.2 - l * 0.3) * scale);
+
+      ctx.beginPath();
+      nodes.forEach((pt, idx) => {
+        if (idx === 0) ctx.moveTo(pt.x, pt.y);
+        else ctx.lineTo(pt.x, pt.y);
+      });
+      ctx.closePath();
+      ctx.stroke();
+
+      // Inner star chords
+      ctx.strokeStyle = rgbaString(state.colorSecondary, 0.24);
+      ctx.lineWidth = Math.max(1, 1.2 * scale);
+      for (let i = 0; i < sides; i += 2) {
+        const next = nodes[(i + 3) % sides];
+        ctx.beginPath();
+        ctx.moveTo(nodes[i].x, nodes[i].y);
+        ctx.lineTo(next.x, next.y);
+        ctx.stroke();
+      }
+
+      // Glowing vertex nodes
+      ctx.fillStyle = state.colorSecondary;
+      for (const pt of nodes) {
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, Math.max(2.2, (3.4 + this.beatImpulse * 2.2) * scale), 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    ctx.restore();
+  }
+
   private drawCenterEmblem(
     ctx: CanvasRenderingContext2D,
     centerX: number,
@@ -2313,30 +2810,44 @@ export class VisualizerRenderer {
     scale: number,
     centerY: number,
     baseRadius: number,
-    state: StudioState
+    state: StudioState,
+    opts?: { hasLyrics?: boolean; hasCornerLogo?: boolean }
   ): void {
     const isPortrait = height > width * 1.15;
+    const isSquare = !isPortrait && height >= width * 0.85;
+    const hasLyrics = Boolean(opts?.hasLyrics);
+    const hasBottomLyrics = hasLyrics && state.lyricPosition === "bottom";
+    const hasTopLyrics = hasLyrics && state.lyricPosition === "top";
+    const hasCenterLyrics = hasLyrics && state.lyricPosition === "center";
     const offsetPx = (state.textOffsetY / 100) * height;
 
-    let baseY = centerY + baseRadius + (isPortrait ? 124 * scale : 112 * scale);
-    if (state.visualizerMode === "bars" || state.visualizerMode === "led_matrix") {
-      baseY = centerY + height * 0.24;
-    } else if (
-      state.visualizerMode === "wave" ||
-      state.visualizerMode === "silk_ribbon" ||
-      state.visualizerMode === "mirror_horizon" ||
-      state.visualizerMode === "frequency_dna" ||
-      state.visualizerMode === "particles"
-    ) {
-      baseY = centerY + height * 0.2;
-    } else if (
-      state.visualizerMode === "orbit_rings" ||
-      state.visualizerMode === "prism_tunnel" ||
-      state.visualizerMode === "kaleidoscope"
-    ) {
-      baseY = centerY + baseRadius + 150 * scale;
+    // Safe vertical band strictly avoiding Visualizer above & Lyrics below
+    const visualBottomY =
+      state.visualizerMode === "bars" ||
+      state.visualizerMode === "led_matrix" ||
+      state.visualizerMode === "mountain_scape" ||
+      state.visualizerMode === "aurora_curtain"
+        ? centerY + height * (isPortrait ? 0.145 : isSquare ? 0.165 : 0.19)
+        : state.visualizerMode === "wave" ||
+            state.visualizerMode === "silk_ribbon" ||
+            state.visualizerMode === "mirror_horizon" ||
+            state.visualizerMode === "frequency_dna" ||
+            state.visualizerMode === "particles"
+          ? centerY + height * (isPortrait ? 0.13 : isSquare ? 0.15 : 0.17)
+          : centerY + baseRadius * 1.24 + (isPortrait ? 52 * scale : isSquare ? 48 * scale : 44 * scale);
+
+    let baseY = visualBottomY;
+    if (hasCenterLyrics) {
+      baseY = Math.max(baseY, height * (isPortrait ? 0.68 : 0.71));
     }
-    baseY = Math.max(height * 0.14, Math.min(height * 0.81, baseY + offsetPx));
+
+    const minY = hasTopLyrics
+      ? height * (isPortrait ? 0.22 : 0.19)
+      : height * (isPortrait ? 0.14 : 0.13);
+    const maxY = hasBottomLyrics
+      ? height * (isPortrait ? 0.705 : isSquare ? 0.72 : 0.745)
+      : height * (isPortrait ? 0.84 : 0.835);
+    baseY = Math.max(minY, Math.min(maxY, baseY + offsetPx));
 
     ctx.save();
     ctx.textAlign = "center";
@@ -2350,47 +2861,64 @@ export class VisualizerRenderer {
       "#f8fafc"
     );
 
+    let artistAnchorY = baseY + state.titleSize * scale * 0.78;
     if (state.songTitle.trim()) {
-      const titlePx = Math.round(state.titleSize * scale * (isPortrait ? 0.86 : 1));
+      const titleText = state.songTitle.trim();
+      let titlePx = Math.round(state.titleSize * scale * (isPortrait ? 0.82 : isSquare ? 0.88 : 1));
       const fontFamily = getFontFamily(state.titleFont);
+      const maxTitleW = width * (isPortrait ? 0.84 : 0.86);
       ctx.font = `600 ${titlePx}px ${fontFamily}`;
-      ctx.fillStyle = isLightVideo ? "rgba(255,255,255,0.65)" : "rgba(0,0,0,0.6)";
-      this.fillTextWithTracking(
-        ctx,
-        state.songTitle.trim(),
-        width / 2,
-        baseY + 2.5 * scale,
-        titlePx * state.titleLetterSpacing
-      );
-      ctx.fillStyle = resolvedTitleColor;
-      this.fillTextWithTracking(
-        ctx,
-        state.songTitle.trim(),
-        width / 2,
-        baseY,
-        titlePx * state.titleLetterSpacing
-      );
+      let titleLines = this.wrapText(ctx, titleText, maxTitleW).slice(0, 2);
+
+      // Fit gracefully if single long word still overflows narrow portrait canvas
+      while (titlePx > 14 * scale && titleLines.some((l) => ctx.measureText(l).width > maxTitleW)) {
+        titlePx = Math.round(titlePx * 0.9);
+        ctx.font = `600 ${titlePx}px ${fontFamily}`;
+        titleLines = this.wrapText(ctx, titleText, maxTitleW).slice(0, 2);
+      }
+
+      const lineH = titlePx * 1.18;
+      // Keep bottom of wrapped 2-line title above bottom lyrics safe line
+      const extraH = (titleLines.length - 1) * lineH;
+      const adjustedBaseY = Math.min(baseY, maxY - extraH * 0.55);
+
+      titleLines.forEach((line, idx) => {
+        const ly = adjustedBaseY + idx * lineH;
+        const tracking = titleLines.length > 1 ? titlePx * Math.min(0.08, state.titleLetterSpacing) : titlePx * state.titleLetterSpacing;
+        ctx.fillStyle = isLightVideo ? "rgba(255,255,255,0.65)" : "rgba(0,0,0,0.62)";
+        this.fillTextWithTracking(ctx, line, width / 2, ly + 2.5 * scale, tracking);
+        ctx.fillStyle = resolvedTitleColor;
+        this.fillTextWithTracking(ctx, line, width / 2, ly, tracking);
+      });
+      artistAnchorY = adjustedBaseY + extraH + titlePx * 0.86;
     }
 
     if (state.artistName.trim()) {
-      const artistPx = Math.round(Math.max(15, state.titleSize * 0.35) * scale * (isPortrait ? 0.9 : 1));
+      const artistPx = Math.round(Math.max(13, state.titleSize * 0.34) * scale * (isPortrait ? 0.88 : isSquare ? 0.92 : 1));
       ctx.font = `${isLightVideo ? 500 : 300} ${artistPx}px "Plus Jakarta Sans", ui-sans-serif, sans-serif`;
-      ctx.fillStyle = rgbaString(resolvedTitleColor, 0.78);
+      ctx.fillStyle = rgbaString(resolvedTitleColor, 0.8);
+      const clampedArtistY = Math.min(
+        hasBottomLyrics ? height * (isPortrait ? 0.755 : isSquare ? 0.775 : 0.8) : height * 0.9,
+        artistAnchorY
+      );
       this.fillTextWithTracking(
         ctx,
         state.artistName.trim().toUpperCase(),
         width / 2,
-        baseY + state.titleSize * scale * 0.82,
-        artistPx * 0.22
+        clampedArtistY,
+        artistPx * 0.2
       );
     }
 
     if (state.watermark.trim()) {
-      const wmPx = Math.round(14 * scale);
-      ctx.textAlign = "right";
+      const wmPx = Math.round(13 * scale * (isPortrait ? 0.92 : 1));
+      const logoConflictBR = Boolean(opts?.hasCornerLogo && state.logoPlacement === "bottom-right");
+      ctx.textAlign = logoConflictBR ? "left" : "right";
       ctx.font = `400 ${wmPx}px "Plus Jakarta Sans", ui-sans-serif, sans-serif`;
       ctx.fillStyle = isLightVideo ? "rgba(15, 23, 42, 0.58)" : "rgba(244, 244, 245, 0.56)";
-      ctx.fillText(state.watermark.trim(), width - 36 * scale, height - 28 * scale);
+      const wmX = logoConflictBR ? 28 * scale : width - 30 * scale;
+      const wmY = height - (isPortrait ? 24 : 26) * scale;
+      ctx.fillText(state.watermark.trim(), wmX, wmY);
     }
 
     ctx.restore();
@@ -2437,11 +2965,16 @@ export class VisualizerRenderer {
     const eased = 1 - Math.pow(1 - transitionProgress, 3);
 
     const isPortrait = height > width * 1.15;
-    let y = height * (isPortrait ? 0.84 : 0.89);
-    if (state.lyricPosition === "top") y = height * (isPortrait ? 0.13 : 0.11);
-    if (state.lyricPosition === "center") y = height * 0.5;
+    const isSquare = !isPortrait && height >= width * 0.85;
+    let y = height * (isPortrait ? 0.84 : isSquare ? 0.865 : 0.89);
+    if (state.lyricPosition === "top") {
+      y = height * (isPortrait ? 0.16 : isSquare ? 0.125 : 0.11);
+    }
+    if (state.lyricPosition === "center") {
+      y = height * (isPortrait ? 0.54 : 0.52);
+    }
 
-    const fontPx = Math.round(state.lyricSize * scale * (isPortrait ? 0.88 : 1));
+    const fontPx = Math.round(state.lyricSize * scale * (isPortrait ? 0.84 : isSquare ? 0.9 : 1));
     const stylePrefix = state.lyricItalic ? "italic " : "";
     const fontFamily = getFontFamily(state.lyricFont);
 

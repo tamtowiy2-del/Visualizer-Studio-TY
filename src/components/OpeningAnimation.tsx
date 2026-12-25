@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { DEFAULT_LOGO_URL } from "../constants/presets";
 import {
+  computeFallbackBeatFrame,
   OPENING_DURATION_MS,
   OPENING_EXIT_START_MS,
   startOpeningAudio,
@@ -9,6 +10,7 @@ import {
 interface OpeningAnimationProps {
   onComplete: () => void;
   customSoundFile?: File | null;
+  soundEnabled?: boolean;
 }
 
 const BAR_COUNT = 11;
@@ -16,6 +18,7 @@ const BAR_COUNT = 11;
 export function OpeningAnimation({
   onComplete,
   customSoundFile = null,
+  soundEnabled = true,
 }: OpeningAnimationProps) {
   const [exiting, setExiting] = useState(false);
   const [needsAudioUnlock, setNeedsAudioUnlock] = useState(false);
@@ -31,7 +34,7 @@ export function OpeningAnimation({
   onCompleteRef.current = onComplete;
 
   useEffect(() => {
-    const controller = startOpeningAudio(customSoundFile);
+    const controller = soundEnabled ? startOpeningAudio(customSoundFile) : null;
     const startTs = performance.now();
     let rafId = 0;
     let smoothBass = 0;
@@ -40,17 +43,25 @@ export function OpeningAnimation({
     let lastKickTs = -999;
     let lastUnlockHint = false;
 
-    const unlock = () => controller.tryResume();
-    window.addEventListener("pointerdown", unlock, { passive: true });
-    window.addEventListener("touchstart", unlock, { passive: true });
-    window.addEventListener("click", unlock, { passive: true });
-    window.addEventListener("keydown", unlock, { passive: true });
+    const unlock = () => {
+      controller?.tryResume();
+    };
+    if (controller) {
+      window.addEventListener("pointerdown", unlock, { passive: true });
+      window.addEventListener("touchstart", unlock, { passive: true });
+      window.addEventListener("click", unlock, { passive: true });
+      window.addEventListener("keydown", unlock, { passive: true });
+    }
 
     const tick = (now: number) => {
       const elapsed = now - startTs;
-      const frame = controller.getBeatFrame(elapsed);
+      const frame = controller ? controller.getBeatFrame(elapsed) : computeFallbackBeatFrame(elapsed);
 
-      const showHint = !frame.isAudioPlaying && elapsed > 650 && elapsed < OPENING_EXIT_START_MS;
+      const showHint =
+        Boolean(controller) &&
+        !frame.isAudioPlaying &&
+        elapsed > 650 &&
+        elapsed < OPENING_EXIT_START_MS;
       if (showHint !== lastUnlockHint) {
         lastUnlockHint = showHint;
         setNeedsAudioUnlock(showHint);
@@ -127,13 +138,15 @@ export function OpeningAnimation({
       window.cancelAnimationFrame(rafId);
       window.clearTimeout(tExit);
       window.clearTimeout(tDone);
-      window.removeEventListener("pointerdown", unlock);
-      window.removeEventListener("touchstart", unlock);
-      window.removeEventListener("click", unlock);
-      window.removeEventListener("keydown", unlock);
-      controller.stop();
+      if (controller) {
+        window.removeEventListener("pointerdown", unlock);
+        window.removeEventListener("touchstart", unlock);
+        window.removeEventListener("click", unlock);
+        window.removeEventListener("keydown", unlock);
+        controller.stop();
+      }
     };
-  }, [customSoundFile]);
+  }, [customSoundFile, soundEnabled]);
 
   return (
     <div

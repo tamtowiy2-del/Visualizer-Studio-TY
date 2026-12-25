@@ -1124,6 +1124,11 @@ export const VISUALIZER_MODES: Array<{
   { id: "frequency_dna", name: "DNA Helix Wave", subtitle: "Untai helix ganda reaktif" },
   { id: "particles", name: "Particle Burst", subtitle: "Ledakan partikel reaktif puncak" },
   { id: "vinyl", name: "Glowing Ring / Vinyl", subtitle: "Piringan hitam berputar glow" },
+  { id: "circular_bars", name: "Circular VU Bars", subtitle: "Equalizer melingkar bersegmen peak" },
+  { id: "mountain_scape", name: "Neon Mountain Scape", subtitle: "Pegunungan synthwave perspektif" },
+  { id: "aurora_curtain", name: "Aurora Curtain", subtitle: "Tirai cahaya utara bergelombang" },
+  { id: "heart_pulse", name: "Heartbeat Radar", subtitle: "Radar ECG melingkar & jarum sapu" },
+  { id: "geometric_lattice", name: "Geometric Lattice", subtitle: "Jaring poligon konstelasi berputar" },
 ];
 
 export const PARTICLE_TYPES: Array<{
@@ -1147,6 +1152,11 @@ export const PARTICLE_TYPES: Array<{
   { id: "musical_notes", label: "Musical Notes", subtitle: "Notasi musik melayang indah" },
   { id: "matrix", label: "Digital Rain", subtitle: "Aliran garis neon futuristik" },
   { id: "nebula_sparks", label: "Nebula Dust", subtitle: "Kilau debu galaksi spiral" },
+  { id: "hearts", label: "Floating Hearts", subtitle: "Ikon hati lembut naik melayang" },
+  { id: "leaves", label: "Autumn Leaves", subtitle: "Daun gugur berputar tertiup angin" },
+  { id: "feathers", label: "Drifting Feathers", subtitle: "Bulu halus turun melayang anggun" },
+  { id: "triangles", label: "Holo Triangles", subtitle: "Segitiga holografik berputar neon" },
+  { id: "glitter", label: "Diamond Glitter", subtitle: "Kilau bintang berlian 4-sisi" },
 ];
 
 export const LYRIC_ANIMATIONS: Array<{
