@@ -28,6 +28,7 @@ describe("firestore.rules security audit invariants", () => {
 
   it("enforces all Dirty Dozen guards (verified auth, ID regex, role lock, Master Gate, immutable fields, list scope)", () => {
     assert.ok(rules.includes("request.auth.token.email_verified == true"));
+    assert.ok(rules.includes("request.auth.token.firebase.sign_in_provider == 'google.com'"));
     assert.ok(rules.includes("id.matches('^[a-zA-Z0-9_\\\\-]+$')"));
     assert.ok(rules.includes("data.role == 'user'"));
     assert.ok(rules.includes("exists(/databases/$(database)/documents/users/$(userId))"));

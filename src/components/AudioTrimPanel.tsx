@@ -122,7 +122,7 @@ export function AudioTrimPanel({
 
   return (
     <div className="rounded-lg border border-zinc-800/80 bg-zinc-950/60">
-      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+      <div className="flex flex-wrap items-center justify-between gap-1.5 px-2.5 py-1.5 sm:gap-2 sm:px-3 sm:py-2">
         <button
           type="button"
           disabled={!hasAudio}
@@ -182,7 +182,7 @@ export function AudioTrimPanel({
       {expanded && hasAudio && safeDuration > 0 && (
         <div
           id="audio-trim-controls"
-          className="space-y-3 border-t border-zinc-800/70 px-3 py-3"
+          className="studio-scroll max-h-[26dvh] space-y-3 overflow-y-auto overscroll-contain border-t border-zinc-800/70 px-3 py-2.5 lg:max-h-none lg:overflow-visible lg:py-3"
         >
           {/* Visual Timeline Segment Bar */}
           <div className="space-y-1">

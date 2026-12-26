@@ -197,51 +197,121 @@ export function TopBar({
       : null;
 
   return (
-    <header className="studio-topbar sticky top-0 z-40 flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-zinc-800/80 bg-[#0d0d11] px-2.5 py-2 sm:px-4 sm:py-2.5 lg:flex-nowrap lg:gap-3 lg:px-5">
-      {/* Brand Wordmark */}
-      <div className="flex items-center gap-2 shrink-0">
-        <div className="flex h-8 w-8 items-center justify-center overflow-hidden rounded-lg border border-amber-500/40 bg-white shadow-sm">
-          <img
-            src={DEFAULT_LOGO_URL}
-            alt="TY"
-            className="h-full w-full object-contain p-0.5"
-          />
+    <header className="studio-topbar sticky top-0 z-40 flex shrink-0 flex-col gap-1.5 border-b border-zinc-800/80 bg-[#0d0d11] px-2 py-1.5 sm:px-4 sm:py-2 lg:flex-row lg:flex-nowrap lg:items-center lg:justify-between lg:gap-2 lg:px-4 lg:py-2 xl:px-5">
+      {/* Row 1 on mobile (lg:contents flattens Brand & Utilities into the desktop single row) */}
+      <div className="flex w-full items-center justify-between gap-1.5 lg:contents">
+        {/* Brand Wordmark */}
+        <div className="flex min-w-0 shrink items-center gap-1.5 sm:gap-2 lg:order-1 lg:shrink-0">
+          <div className="flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-amber-500/40 bg-white shadow-sm sm:h-8 sm:w-8">
+            <img
+              src={DEFAULT_LOGO_URL}
+              alt="TY"
+              className="h-full w-full object-contain p-0.5"
+            />
+          </div>
+          <div className="flex min-w-0 items-center gap-2">
+            <h1 className="truncate whitespace-nowrap text-[13px] font-semibold tracking-wide text-zinc-100 sm:text-base">
+              TY Visualizer Studio
+            </h1>
+            <span
+              data-testid="autosave-status"
+              title={
+                lastSavedAt
+                  ? `Tersimpan otomatis pukul ${new Date(lastSavedAt).toLocaleTimeString("id-ID")}`
+                  : "Perubahan & file disimpan otomatis di browser"
+              }
+              className="hidden items-center gap-1 rounded border border-zinc-800 bg-zinc-900/70 px-1.5 py-0.5 text-[10px] text-zinc-400 sm:inline-flex lg:hidden 2xl:inline-flex"
+            >
+              {saveStatus === "saving" ? (
+                <>
+                  <Loader2 className="h-2.5 w-2.5 animate-spin text-amber-400" />
+                  <span>Menyimpan...</span>
+                </>
+              ) : saveStatus === "saved" ? (
+                <>
+                  <Check className="h-2.5 w-2.5 text-emerald-400" />
+                  <span className="text-emerald-300/90">Tersimpan</span>
+                </>
+              ) : (
+                <>
+                  <Clock className="h-2.5 w-2.5 text-zinc-500" />
+                  <span>Auto-Simpan</span>
+                </>
+              )}
+            </span>
+          </div>
         </div>
-        <div className="flex items-center gap-2">
-          <h1 className="whitespace-nowrap text-sm font-semibold tracking-wide text-zinc-100 sm:text-base">
-            TY Visualizer Studio
-          </h1>
-          <span
-            data-testid="autosave-status"
-            title={
-              lastSavedAt
-                ? `Tersimpan otomatis pukul ${new Date(lastSavedAt).toLocaleTimeString("id-ID")}`
-                : "Perubahan & file disimpan otomatis di browser"
-            }
-            className="hidden items-center gap-1 rounded border border-zinc-800 bg-zinc-900/70 px-1.5 py-0.5 text-[10px] text-zinc-400 sm:inline-flex"
+
+        {/* Right Utility Cluster (stays in top-right corner on BOTH mobile Row 1 and desktop) */}
+        <div className="flex shrink-0 items-center gap-1 sm:gap-1.5 lg:order-3">
+          <ThemePopover
+            themeMode={themeMode}
+            themeAccent={themeAccent}
+            onChangeMode={onThemeModeChange}
+            onChangeAccent={onThemeAccentChange}
+          />
+
+          <PWAInstallButton />
+
+          <button
+            type="button"
+            title="Panduan Penggunaan & Fungsi"
+            aria-label="Buka panduan penggunaan"
+            data-testid="open-guide-btn"
+            onClick={onOpenGuide}
+            className="inline-flex h-7.5 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-zinc-800 bg-zinc-900 px-2 text-xs font-medium text-zinc-300 transition-colors hover:border-zinc-600 hover:text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 sm:h-8.5 sm:px-2.5"
           >
-            {saveStatus === "saving" ? (
-              <>
-                <Loader2 className="h-2.5 w-2.5 animate-spin text-amber-400" />
-                <span>Menyimpan...</span>
-              </>
-            ) : saveStatus === "saved" ? (
-              <>
-                <Check className="h-2.5 w-2.5 text-emerald-400" />
-                <span className="text-emerald-300/90">Tersimpan</span>
-              </>
+            <BookOpen className="h-3.5 w-3.5 text-amber-400" />
+            <span className="hidden xl:inline">Panduan</span>
+          </button>
+
+          <button
+            type="button"
+            title={isFullscreen ? "Keluar Layar Penuh (F)" : "Layar Penuh (F)"}
+            aria-label={isFullscreen ? "Keluar layar penuh" : "Aktifkan layar penuh"}
+            onClick={onToggleFullscreen}
+            className="flex h-7.5 w-7.5 items-center justify-center rounded-md border border-zinc-800 bg-zinc-900 text-zinc-300 transition-colors hover:border-zinc-600 hover:text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 sm:h-8.5 sm:w-8.5"
+          >
+            {isFullscreen ? (
+              <Minimize2 className="h-3.5 w-3.5" />
             ) : (
-              <>
-                <Clock className="h-2.5 w-2.5 text-zinc-500" />
-                <span>Auto-Simpan</span>
-              </>
+              <Maximize2 className="h-3.5 w-3.5" />
             )}
-          </span>
+          </button>
+
+          {onToggleOpeningSound && (
+            <button
+              type="button"
+              data-testid="opening-sound-toggle-btn"
+              aria-pressed={openingSoundEnabled}
+              aria-label={openingSoundEnabled ? "Matikan musik opening" : "Aktifkan musik opening"}
+              title={
+                openingSoundEnabled
+                  ? "Musik Opening: AKTIF (tersimpan permanen) — klik untuk mematikan"
+                  : "Musik Opening: MATI (tersimpan permanen) — klik untuk mengaktifkan"
+              }
+              onClick={onToggleOpeningSound}
+              className={`inline-flex h-7.5 w-7.5 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border px-0 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 sm:h-8.5 sm:w-auto sm:px-2 ${
+                openingSoundEnabled
+                  ? "border-amber-500/50 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25"
+                  : "border-zinc-700/80 bg-zinc-900 text-zinc-500 hover:border-zinc-600 hover:text-zinc-300"
+              }`}
+            >
+              {openingSoundEnabled ? (
+                <Volume2 className="h-3.5 w-3.5 text-amber-400" />
+              ) : (
+                <VolumeX className="h-3.5 w-3.5 text-zinc-500" />
+              )}
+              <span className="hidden 2xl:inline">
+                Opening {openingSoundEnabled ? "ON" : "OFF"}
+              </span>
+            </button>
+          )}
         </div>
       </div>
 
-      {/* Studio Media Controls & Aspect Ratio */}
-      <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+      {/* Row 2 on mobile: Media Imports, Proyek, Aspect Ratio, ZIP & Export */}
+      <div className="flex w-full flex-nowrap items-center justify-between gap-1 max-[385px]:gap-0.5 sm:gap-1.5 lg:order-2 lg:ml-auto lg:w-auto lg:justify-end xl:gap-2">
         <input
           ref={audioInputRef}
           type="file"
@@ -279,23 +349,25 @@ export function TopBar({
         <button
           type="button"
           onClick={() => audioInputRef.current?.click()}
-          className="inline-flex h-8.5 items-center gap-1.5 whitespace-nowrap rounded-md border border-zinc-700/80 bg-zinc-900 px-3 text-xs font-medium text-zinc-200 transition-colors hover:border-zinc-500 hover:bg-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+          className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-zinc-700/80 bg-zinc-900 px-1.5 text-[10.5px] font-medium text-zinc-200 transition-colors hover:border-zinc-500 hover:bg-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 max-[385px]:gap-0.5 max-[385px]:px-1 max-[385px]:text-[10px] sm:h-8.5 sm:gap-1.5 sm:px-2.5 sm:text-xs xl:px-3"
         >
-          <Music2 className="h-3.5 w-3.5 text-amber-400" />
-          <span>Import Audio</span>
+          <Music2 className="h-3 w-3 shrink-0 text-amber-400 sm:h-3.5 sm:w-3.5" />
+          <span className="hidden sm:inline lg:hidden 2xl:inline">Import Audio</span>
+          <span className="sm:hidden lg:inline 2xl:hidden">Audio</span>
         </button>
 
         <button
           type="button"
           onClick={() => lyricsInputRef.current?.click()}
-          className="inline-flex h-8.5 items-center gap-1.5 whitespace-nowrap rounded-md border border-zinc-700/80 bg-zinc-900 px-3 text-xs font-medium text-zinc-200 transition-colors hover:border-zinc-500 hover:bg-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+          className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-zinc-700/80 bg-zinc-900 px-1.5 text-[10.5px] font-medium text-zinc-200 transition-colors hover:border-zinc-500 hover:bg-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 max-[385px]:gap-0.5 max-[385px]:px-1 max-[385px]:text-[10px] sm:h-8.5 sm:gap-1.5 sm:px-2.5 sm:text-xs xl:px-3"
         >
-          <FileText className="h-3.5 w-3.5 text-zinc-400" />
-          <span>Import Lirik</span>
+          <FileText className="h-3 w-3 shrink-0 text-zinc-400 sm:h-3.5 sm:w-3.5" />
+          <span className="hidden sm:inline lg:hidden 2xl:inline">Import Lirik</span>
+          <span className="sm:hidden lg:inline 2xl:hidden">Lirik</span>
         </button>
 
         {/* Saved Projects Library Popover */}
-        <div className="relative" ref={popoverRef}>
+        <div className="relative shrink-0" ref={popoverRef}>
           <button
             type="button"
             aria-expanded={libraryOpen}
@@ -306,12 +378,12 @@ export function TopBar({
                 return next;
               });
             }}
-            className="inline-flex h-8.5 items-center gap-1.5 whitespace-nowrap rounded-md border border-zinc-700/80 bg-zinc-900 px-2.5 text-xs font-medium text-zinc-200 transition-colors hover:border-zinc-500 hover:bg-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+            className="inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-md border border-zinc-700/80 bg-zinc-900 px-1.5 text-[10.5px] font-medium text-zinc-200 transition-colors hover:border-zinc-500 hover:bg-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 max-[385px]:gap-0.5 max-[385px]:px-1 max-[385px]:text-[10px] sm:h-8.5 sm:gap-1.5 sm:px-2.5 sm:text-xs"
           >
-            <FolderArchive className="h-3.5 w-3.5 text-amber-400" />
+            <FolderArchive className="h-3 w-3 shrink-0 text-amber-400 sm:h-3.5 sm:w-3.5" />
             <span>Proyek</span>
             {savedProjects.length > 0 && (
-              <span className="rounded bg-zinc-800 px-1 font-mono-num text-[10px] text-amber-300">
+              <span className="hidden rounded bg-zinc-800 px-1 font-mono-num text-[10px] text-amber-300 sm:inline">
                 {savedProjects.length}
               </span>
             )}
@@ -602,7 +674,7 @@ export function TopBar({
         <div
           role="group"
           aria-label="Rasio aspek kanvas"
-          className="flex items-center rounded-md border border-zinc-800 bg-zinc-950 p-0.5"
+          className="flex shrink-0 items-center rounded-md border border-zinc-800 bg-zinc-950 p-0.5"
         >
           {ASPECT_RATIOS.map((item) => {
             const active = aspectRatio === item.id;
@@ -613,7 +685,7 @@ export function TopBar({
                 title={item.desc}
                 aria-pressed={active}
                 onClick={() => onAspectRatioChange(item.id)}
-                className={`h-7 whitespace-nowrap rounded px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
+                className={`h-6 whitespace-nowrap rounded px-1 text-[10px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 max-[385px]:px-[3px] sm:h-7 sm:px-2 sm:text-xs xl:px-2.5 ${
                   active
                     ? "bg-zinc-800 text-amber-200"
                     : "text-zinc-400 hover:text-zinc-200"
@@ -625,45 +697,6 @@ export function TopBar({
           })}
         </div>
 
-        {/* Theme Mode & 14 Accent Colors */}
-        <ThemePopover
-          themeMode={themeMode}
-          themeAccent={themeAccent}
-          onChangeMode={onThemeModeChange}
-          onChangeAccent={onThemeAccentChange}
-        />
-
-        {/* In-App PWA Install Action (Chrome/Android/Desktop & iOS Safari) */}
-        <PWAInstallButton />
-
-        {/* Guide Modal Button */}
-        <button
-          type="button"
-          title="Panduan Penggunaan & Fungsi"
-          aria-label="Buka panduan penggunaan"
-          data-testid="open-guide-btn"
-          onClick={onOpenGuide}
-          className="inline-flex h-8.5 items-center gap-1.5 whitespace-nowrap rounded-md border border-zinc-800 bg-zinc-900 px-2.5 text-xs font-medium text-zinc-300 transition-colors hover:border-zinc-600 hover:text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
-        >
-          <BookOpen className="h-3.5 w-3.5 text-amber-400" />
-          <span className="hidden md:inline">Panduan</span>
-        </button>
-
-        {/* Fullscreen Toggle */}
-        <button
-          type="button"
-          title={isFullscreen ? "Keluar Layar Penuh (F)" : "Layar Penuh (F)"}
-          aria-label={isFullscreen ? "Keluar layar penuh" : "Aktifkan layar penuh"}
-          onClick={onToggleFullscreen}
-          className="flex h-8.5 w-8.5 items-center justify-center rounded-md border border-zinc-800 bg-zinc-900 text-zinc-300 transition-colors hover:border-zinc-600 hover:text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
-        >
-          {isFullscreen ? (
-            <Minimize2 className="h-3.5 w-3.5" />
-          ) : (
-            <Maximize2 className="h-3.5 w-3.5" />
-          )}
-        </button>
-
         {/* Content Package Export (ZIP) */}
         {onOpenContentPackage && (
           <button
@@ -672,10 +705,10 @@ export function TopBar({
             title="Export seluruh materi rilis ke dalam satu paket ZIP"
             aria-label="Buka Content Package Export"
             onClick={onOpenContentPackage}
-            className="inline-flex h-8.5 items-center gap-1.5 whitespace-nowrap rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 text-xs font-medium text-amber-200 transition-colors hover:border-amber-400/70 hover:bg-amber-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+            className="inline-flex h-7 w-7 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-amber-500/40 bg-amber-500/10 px-0 text-xs font-medium text-amber-200 transition-colors hover:border-amber-400/70 hover:bg-amber-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 sm:h-8.5 sm:w-auto sm:px-2.5"
           >
             <Package className="h-3.5 w-3.5 text-amber-400" />
-            <span className="hidden md:inline">Paket ZIP</span>
+            <span className="hidden xl:inline">Paket ZIP</span>
           </button>
         )}
 
@@ -683,42 +716,12 @@ export function TopBar({
         <button
           type="button"
           onClick={onOpenExport}
-          className="inline-flex h-8.5 items-center gap-1.5 whitespace-nowrap rounded-md bg-amber-600 px-3 text-xs font-semibold text-zinc-950 transition-colors hover:bg-amber-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 sm:px-3.5"
+          className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-md bg-amber-600 px-1.5 text-[10.5px] font-semibold text-zinc-950 transition-colors hover:bg-amber-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 max-[385px]:gap-0.5 max-[385px]:px-1 max-[385px]:text-[10px] sm:h-8.5 sm:gap-1.5 sm:px-3 sm:text-xs xl:px-3.5"
         >
-          <Download className="h-3.5 w-3.5" />
-          <span className="hidden sm:inline">Export Video (MP4)</span>
-          <span className="sm:hidden">Export</span>
+          <Download className="h-3 w-3 shrink-0 sm:h-3.5 sm:w-3.5" />
+          <span className="hidden sm:inline lg:hidden 2xl:inline">Export Video (MP4)</span>
+          <span className="sm:hidden lg:inline 2xl:hidden">Export</span>
         </button>
-
-        {/* Permanent Opening Music ON/OFF Toggle (Top-Right Corner) */}
-        {onToggleOpeningSound && (
-          <button
-            type="button"
-            data-testid="opening-sound-toggle-btn"
-            aria-pressed={openingSoundEnabled}
-            aria-label={openingSoundEnabled ? "Matikan musik opening" : "Aktifkan musik opening"}
-            title={
-              openingSoundEnabled
-                ? "Musik Opening: AKTIF (tersimpan permanen) — klik untuk mematikan"
-                : "Musik Opening: MATI (tersimpan permanen) — klik untuk mengaktifkan"
-            }
-            onClick={onToggleOpeningSound}
-            className={`inline-flex h-8.5 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border px-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
-              openingSoundEnabled
-                ? "border-amber-500/50 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25"
-                : "border-zinc-700/80 bg-zinc-900 text-zinc-500 hover:border-zinc-600 hover:text-zinc-300"
-            }`}
-          >
-            {openingSoundEnabled ? (
-              <Volume2 className="h-3.5 w-3.5 text-amber-400" />
-            ) : (
-              <VolumeX className="h-3.5 w-3.5 text-zinc-500" />
-            )}
-            <span className="hidden xl:inline">
-              Opening {openingSoundEnabled ? "ON" : "OFF"}
-            </span>
-          </button>
-        )}
       </div>
     </header>
   );

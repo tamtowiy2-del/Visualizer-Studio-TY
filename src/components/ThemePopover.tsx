@@ -48,14 +48,14 @@ export function ThemePopover({
         aria-expanded={open}
         aria-haspopup="dialog"
         onClick={() => setOpen((v) => !v)}
-        className="inline-flex h-8.5 items-center gap-1.5 whitespace-nowrap rounded-md border border-zinc-800 bg-zinc-900 px-2.5 text-xs font-medium text-zinc-200 transition-colors hover:border-zinc-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+        className="inline-flex h-7.5 items-center gap-1 whitespace-nowrap rounded-md border border-zinc-800 bg-zinc-900 px-1.5 text-xs font-medium text-zinc-200 transition-colors hover:border-zinc-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 sm:h-8.5 sm:gap-1.5 sm:px-2.5"
       >
         <Palette className="h-3.5 w-3.5 text-amber-400" />
         <span
-          className="h-2.5 w-2.5 rounded-full border border-white/25"
+          className="h-2 w-2 rounded-full border border-white/25 sm:h-2.5 sm:w-2.5"
           style={{ backgroundColor: activeAccent.swatch }}
         />
-        <span className="hidden sm:inline">Tema</span>
+        <span className="hidden sm:inline lg:hidden 2xl:inline">Tema</span>
       </button>
 
       {open && (

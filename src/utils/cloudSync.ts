@@ -227,8 +227,8 @@ export async function ensureUserProfile(user: User): Promise<void> {
         email?: string | null;
         photoURL?: string | null;
       };
-      const nextEmail = email ?? null;
-      const nextPhoto = photoURL ?? null;
+      const nextEmail = email ?? existing.email ?? null;
+      const nextPhoto = photoURL ?? existing.photoURL ?? null;
       if (
         existing.displayName === displayName &&
         (existing.email ?? null) === nextEmail &&

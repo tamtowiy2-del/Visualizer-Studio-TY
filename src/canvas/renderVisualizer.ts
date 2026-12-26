@@ -65,6 +65,7 @@ export class VisualizerRenderer {
   private bgCacheCanvas: HTMLCanvasElement | null = null;
   private bgCacheKey = "";
   private presetImageCache = new Map<string, HTMLImageElement>();
+  private lastValidCustomImg: HTMLImageElement | null = null;
   private ledPeaks = new Float32Array(48);
   private smoothBass = 0;
   private smoothMid = 0;
@@ -115,12 +116,24 @@ export class VisualizerRenderer {
     return this.presetImageCache;
   }
 
+  public clearCustomBgCache(): void {
+    this.lastValidCustomImg = null;
+    this.bgCacheKey = "";
+  }
+
   private preloadPresetImages(): void {
     if (typeof Image === "undefined") return;
     for (const preset of BG_PRESETS) {
       if (preset.imageUrl) {
         const img = new Image();
         img.crossOrigin = "anonymous";
+        let retried = false;
+        img.onerror = () => {
+          if (retried || !preset.imageUrl) return;
+          retried = true;
+          const sep = preset.imageUrl.includes("?") ? "&" : "?";
+          img.src = `${preset.imageUrl}${sep}retry=1`;
+        };
         img.src = preset.imageUrl;
         this.presetImageCache.set(preset.id, img);
       }
@@ -734,10 +747,23 @@ export class VisualizerRenderer {
       return;
     }
 
-    const activeImg =
+    let activeImg =
       state.bgPreset === "custom_image"
         ? bgImageEl
         : this.presetImageCache.get(state.bgPreset) ?? null;
+
+    if (state.bgPreset === "custom_image") {
+      if (activeImg && activeImg.complete && activeImg.naturalWidth > 0) {
+        this.lastValidCustomImg = activeImg;
+      } else if (
+        this.lastValidCustomImg &&
+        this.lastValidCustomImg.complete &&
+        this.lastValidCustomImg.naturalWidth > 0
+      ) {
+        activeImg = this.lastValidCustomImg;
+      }
+    }
+
     const imgLoaded = Boolean(activeImg && activeImg.complete && activeImg.naturalWidth > 0);
     const cacheKey = `${state.themeMode}|${state.lightOverlayOpacity ?? 38}|${state.bgPreset}|${state.bgBrightness}|${state.bgBlur}|${state.colorPrimary}|${state.colorTertiary}|${imgLoaded ? activeImg?.src : "none"}|${width}x${height}`;
 

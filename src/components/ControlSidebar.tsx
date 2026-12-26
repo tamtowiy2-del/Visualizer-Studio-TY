@@ -83,11 +83,11 @@ export function ControlSidebar(props: ControlSidebarProps) {
   const { activeTab, onTabChange, state, onReset } = props;
 
   return (
-    <aside className="flex w-full shrink-0 flex-col border-t border-zinc-800/80 bg-[#101014] lg:h-full lg:w-[356px] lg:border-l lg:border-t-0">
+    <aside className="flex min-h-0 w-full flex-1 flex-col overflow-hidden border-t border-zinc-800/80 bg-[#101014] lg:h-full lg:w-[356px] lg:flex-none lg:border-l lg:border-t-0">
       {/* Tab Navigation Bar */}
       <nav
         aria-label="Panel pengaturan visualizer"
-        className="grid grid-cols-6 border-b border-zinc-800/80 bg-[#0d0d11]"
+        className="grid shrink-0 grid-cols-6 border-b border-zinc-800/80 bg-[#0d0d11]"
       >
         {TABS.map((tab) => {
           const Icon = tab.icon;
@@ -113,7 +113,7 @@ export function ControlSidebar(props: ControlSidebarProps) {
       </nav>
 
       {/* Scrollable Control Content */}
-      <div className="studio-scroll flex-1 overflow-y-auto p-4">
+      <div className="studio-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain p-3 sm:p-4">
         {activeTab === "visual" && (
           <VisualTab
             state={state}
@@ -199,7 +199,7 @@ export function ControlSidebar(props: ControlSidebarProps) {
       </div>
 
       {/* Footer Reset Action (Scoped to active tab only) */}
-      <div className="border-t border-zinc-800/80 bg-[#0d0d11] px-4 py-2.5">
+      <div className="shrink-0 border-t border-zinc-800/80 bg-[#0d0d11] px-3 py-2 sm:px-4 sm:py-2.5">
         <button
           type="button"
           data-testid="reset-active-tab-btn"

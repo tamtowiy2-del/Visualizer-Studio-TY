@@ -19,10 +19,12 @@ import { OpeningAnimation } from "./components/OpeningAnimation";
 import { PreviewStage } from "./components/PreviewStage";
 import { TopBar } from "./components/TopBar";
 import {
+  BG_PRESETS,
   DEFAULT_LOGO_URL,
   DEFAULT_STUDIO_STATE,
   QUICK_PRESETS,
 } from "./constants/presets";
+import { resolveSyncedBgPreset, shouldPreserveCustomBgOnPreset } from "./utils/bgGuard";
 import { applyStudioTheme, THEME_ACCENTS } from "./constants/themes";
 import { fixRecordedVideoDuration } from "./utils/videoDurationFix";
 import {
@@ -133,6 +135,7 @@ function sanitizeStudioState(
   options?: {
     keepCustomBgImage?: boolean;
     keepCustomBgVideo?: boolean;
+    preserveCustomMedia?: boolean;
     fallbackBgPreset?: StudioState["bgPreset"];
   },
 ): StudioState {
@@ -140,10 +143,12 @@ function sanitizeStudioState(
   const parsed = raw as Partial<StudioState>;
   const fallbackBg = options?.fallbackBgPreset ?? DEFAULT_STUDIO_STATE.bgPreset;
   let nextBgPreset = parsed.bgPreset ?? fallbackBg;
-  if (parsed.bgPreset === "custom_image" && !options?.keepCustomBgImage) {
-    nextBgPreset = fallbackBg;
-  } else if (parsed.bgPreset === "custom_video" && !options?.keepCustomBgVideo) {
-    nextBgPreset = fallbackBg;
+  if (!options?.preserveCustomMedia) {
+    if (parsed.bgPreset === "custom_image" && !options?.keepCustomBgImage) {
+      nextBgPreset = fallbackBg;
+    } else if (parsed.bgPreset === "custom_video" && !options?.keepCustomBgVideo) {
+      nextBgPreset = fallbackBg;
+    }
   }
   return {
     ...DEFAULT_STUDIO_STATE,
@@ -270,7 +275,7 @@ function loadSavedState(): StudioState {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return DEFAULT_STUDIO_STATE;
-    return sanitizeStudioState(JSON.parse(raw));
+    return sanitizeStudioState(JSON.parse(raw), { preserveCustomMedia: true });
   } catch {
     return DEFAULT_STUDIO_STATE;
   }
@@ -723,8 +728,9 @@ export default function App() {
     state.metroIncludeInExport,
   ]);
 
-  // Persist user settings smoothly in localStorage (fast fallback) + IndexedDB auto-save
+  // Persist user settings smoothly in localStorage (guarded so mount never clobbers custom_image/custom_video before IndexedDB hydrates)
   useEffect(() => {
+    if (!hasHydratedRef.current) return;
     try {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     } catch {
@@ -886,9 +892,11 @@ export default function App() {
       const preset = QUICK_PRESETS.find((p) => p.id === presetId);
       if (!preset) return;
       setState((prev) => {
-        const keepCustomBg =
-          (prev.bgPreset === "custom_image" && Boolean(bgImageRef.current)) ||
-          (prev.bgPreset === "custom_video" && Boolean(bgVideoRef.current));
+        const keepCustomBg = shouldPreserveCustomBgOnPreset({
+          currentPreset: prev.bgPreset,
+          hasLocalBgImage: Boolean(bgImageRef.current || bgImageFileRef.current),
+          hasLocalBgVideo: Boolean(bgVideoRef.current || bgVideoFileRef.current),
+        });
         return {
           ...prev,
           ...preset.config,
@@ -1058,16 +1066,27 @@ export default function App() {
   const attachBgImage = useCallback(
     (file: File, silent = false, forcePreset = false) => {
       const url = registerUrl(URL.createObjectURL(file));
+      // Record file ref immediately so auto-save / sync / preset guards see pending media during decode
+      bgImageFileRef.current = file;
       const img = new Image();
       img.onload = () => {
+        if (bgImageFileRef.current !== file) return;
         bgImageRef.current = img;
-        bgImageFileRef.current = file;
         setBgImageName(file.name);
         if (!silent || forcePreset) {
           setState((prev) => ({ ...prev, bgPreset: "custom_image" }));
         }
         if (!silent) {
           showToast(`Background gambar dimuat: ${file.name}`);
+        }
+      };
+      img.onerror = () => {
+        if (bgImageFileRef.current !== file) return;
+        if (!bgImageRef.current) {
+          bgImageFileRef.current = null;
+        }
+        if (!silent) {
+          showToast(`Gagal memuat gambar background: ${file.name}`);
         }
       };
       img.src = url;
@@ -1086,14 +1105,16 @@ export default function App() {
   const attachBgVideo = useCallback(
     (file: File, silent = false, forcePreset = false) => {
       const url = registerUrl(URL.createObjectURL(file));
+      // Record file ref immediately so auto-save / sync / preset guards see pending media during decode
+      bgVideoFileRef.current = file;
       const video = document.createElement("video");
       video.src = url;
       video.loop = true;
       video.muted = true;
       video.playsInline = true;
       video.onloadeddata = () => {
+        if (bgVideoFileRef.current !== file) return;
         bgVideoRef.current = video;
-        bgVideoFileRef.current = file;
         void video.play().catch(() => {});
         setBgVideoName(file.name);
         if (!silent || forcePreset) {
@@ -1101,6 +1122,15 @@ export default function App() {
         }
         if (!silent) {
           showToast(`Background video dimuat: ${file.name}`);
+        }
+      };
+      video.onerror = () => {
+        if (bgVideoFileRef.current !== file) return;
+        if (!bgVideoRef.current) {
+          bgVideoFileRef.current = null;
+        }
+        if (!silent) {
+          showToast(`Gagal memuat video background: ${file.name}`);
         }
       };
       video.load();
@@ -1122,6 +1152,7 @@ export default function App() {
     bgImageRef.current = null;
     bgImageFileRef.current = null;
     bgVideoFileRef.current = null;
+    rendererRef.current?.clearCustomBgCache();
     setBgImageName("");
     setBgVideoName("");
     void deleteMediaBlob("bgImage");
@@ -1201,8 +1232,12 @@ export default function App() {
           setLastSavedAt(snapshot.updatedAt);
           setSaveStatus("saved");
 
-          const wantCustomImg = snapshot.state?.bgPreset === "custom_image";
-          const wantCustomVid = snapshot.state?.bgPreset === "custom_video";
+          const wantCustomImg =
+            snapshot.state?.bgPreset === "custom_image" ||
+            stateRef.current.bgPreset === "custom_image";
+          const wantCustomVid =
+            snapshot.state?.bgPreset === "custom_video" ||
+            stateRef.current.bgPreset === "custom_video";
           const [savedAudio, savedBgImg, savedBgVid, savedLogo] = await Promise.all([
             snapshot.mediaKeys?.audio ? loadMediaBlob("audio") : Promise.resolve(null),
             snapshot.mediaKeys?.bgImage || wantCustomImg ? loadMediaBlob("bgImage") : Promise.resolve(null),
@@ -1331,24 +1366,27 @@ export default function App() {
           lastSyncedSessionHashRef.current = remoteHash;
           if (remoteHash !== localHash) {
             setState((prev) => {
-              const hasLocalBgImg = Boolean(bgImageRef.current);
-              const hasLocalBgVid = Boolean(bgVideoRef.current);
-              const localUsesCustom =
-                (prev.bgPreset === "custom_image" && hasLocalBgImg) ||
-                (prev.bgPreset === "custom_video" && hasLocalBgVid);
+              const hasLocalBgImg = Boolean(bgImageRef.current || bgImageFileRef.current);
+              const hasLocalBgVid = Boolean(bgVideoRef.current || bgVideoFileRef.current);
               const sanitized = sanitizeStudioState(session.state, {
                 keepCustomBgImage: hasLocalBgImg,
                 keepCustomBgVideo: hasLocalBgVid,
                 fallbackBgPreset: prev.bgPreset,
               });
-              // Guard against stale remote default gradient overwriting an active local custom background
-              const protectCustomBg =
-                localUsesCustom &&
-                session.state?.bgPreset === DEFAULT_STUDIO_STATE.bgPreset;
+              const nextBgPreset = resolveSyncedBgPreset({
+                localPreset: prev.bgPreset,
+                remotePreset: session.state?.bgPreset,
+                sanitizedRemotePreset: sanitized.bgPreset,
+                defaultPreset: DEFAULT_STUDIO_STATE.bgPreset,
+                hasLocalBgImage: hasLocalBgImg,
+                hasLocalBgVideo: hasLocalBgVid,
+                isHydrated: hasHydratedRef.current,
+                isPhotoPreset: (id) => BG_PRESETS.find((p) => p.id === id)?.kind === "photo",
+              });
               return {
                 ...prev,
                 ...sanitized,
-                bgPreset: protectCustomBg ? prev.bgPreset : sanitized.bgPreset,
+                bgPreset: nextBgPreset,
               };
             });
             if (typeof session.rawLyricsText === "string") {
@@ -2055,14 +2093,30 @@ export default function App() {
 
   const handleOpenCloudProject = useCallback(
     (project: CloudProjectRecord) => {
-      setState((prev) => ({
-        ...prev,
-        ...sanitizeStudioState(project.state, {
-          keepCustomBgImage: Boolean(bgImageRef.current),
-          keepCustomBgVideo: Boolean(bgVideoRef.current),
+      setState((prev) => {
+        const hasLocalBgImg = Boolean(bgImageRef.current || bgImageFileRef.current);
+        const hasLocalBgVid = Boolean(bgVideoRef.current || bgVideoFileRef.current);
+        const sanitized = sanitizeStudioState(project.state, {
+          keepCustomBgImage: hasLocalBgImg,
+          keepCustomBgVideo: hasLocalBgVid,
           fallbackBgPreset: prev.bgPreset,
-        }),
-      }));
+        });
+        const nextBgPreset = resolveSyncedBgPreset({
+          localPreset: prev.bgPreset,
+          remotePreset: project.state?.bgPreset,
+          sanitizedRemotePreset: sanitized.bgPreset,
+          defaultPreset: DEFAULT_STUDIO_STATE.bgPreset,
+          hasLocalBgImage: hasLocalBgImg,
+          hasLocalBgVideo: hasLocalBgVid,
+          isHydrated: hasHydratedRef.current,
+          isPhotoPreset: (id) => BG_PRESETS.find((p) => p.id === id)?.kind === "photo",
+        });
+        return {
+          ...prev,
+          ...sanitized,
+          bgPreset: nextBgPreset,
+        };
+      });
       if (typeof project.rawLyricsText === "string") {
         setRawLyricsText(project.rawLyricsText);
         setLyrics(
@@ -2248,8 +2302,8 @@ export default function App() {
           setState((prev) => ({
             ...prev,
             ...sanitizeStudioState(raw.state, {
-              keepCustomBgImage: Boolean(bgImageRef.current),
-              keepCustomBgVideo: Boolean(bgVideoRef.current),
+              keepCustomBgImage: Boolean(bgImageRef.current || bgImageFileRef.current),
+              keepCustomBgVideo: Boolean(bgVideoRef.current || bgVideoFileRef.current),
               fallbackBgPreset: prev.bgPreset,
             }),
           }));
@@ -3243,7 +3297,7 @@ export default function App() {
         onCloudNotify={showToast}
       />
 
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain lg:flex-row lg:overflow-hidden">
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden lg:flex-row">
         <PreviewStage
           canvasRef={canvasRef}
           aspectRatio={state.aspectRatio}

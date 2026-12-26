@@ -21,7 +21,16 @@ service cloud.firestore {
     }
 
     function isVerifiedUser() {
-      return isSignedIn() && request.auth.token.email_verified == true;
+      return isSignedIn()
+        && (
+          request.auth.token.email_verified == true
+          || (
+            'firebase' in request.auth.token
+            && request.auth.token.firebase is map
+            && 'sign_in_provider' in request.auth.token.firebase
+            && request.auth.token.firebase.sign_in_provider == 'google.com'
+          )
+        );
     }
 
     function isValidId(id) {
