@@ -26,17 +26,20 @@ export function FullscreenGate({
         <div className="flex h-16 w-16 items-center justify-center overflow-hidden rounded-2xl border border-amber-500/40 bg-white shadow-lg">
           <img
             src={DEFAULT_LOGO_URL}
-            alt="TY Visualizer Studio"
+            alt="TY MUSIC STUDIO"
             className="h-full w-full object-contain p-1.5"
           />
         </div>
 
         <div className="space-y-2">
           <h2 className="text-lg font-semibold tracking-wide text-zinc-100">
-            TY Visualizer Studio
+            TY MUSIC STUDIO
           </h2>
+          <p className="text-[11px] font-medium text-amber-300/90">
+            Create Music. Tell Stories. Inspire Emotions.
+          </p>
           <p className="text-xs leading-relaxed text-zinc-400">
-            Aplikasi ini berjalan optimal dalam mode <span className="font-medium text-amber-200">Layar Penuh (Fullscreen)</span> agar ruang editing, kanvas visualizer, dan audio console tampil utuh.
+            Aplikasi ini berjalan optimal dalam mode <span className="font-medium text-amber-200">Layar Penuh (Fullscreen)</span> agar dashboard, kanvas visualizer, dan audio console tampil utuh.
           </p>
         </div>
 

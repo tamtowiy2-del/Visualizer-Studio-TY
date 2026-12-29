@@ -14,16 +14,16 @@ export const DEFAULT_LOGO_URL = "/assets/aistudio/Logo_Monogram_TY_Metalik_Moder
 export const DEFAULT_OPENING_AUDIO_URL =
   "/assets/aistudio/shidenbeatsmusic-guitar-jingle-hard-rock-style-21867_213e4949.mp3";
 
-export const DUSK_HORIZON_BG_URL = "/src/assets/images/bg_dusk_horizon_1797866388728.jpg";
-export const STUDIO_BOKEH_BG_URL = "/src/assets/images/bg_vinyl_studio_1797866389247.jpg";
-export const STAGE_SPOTLIGHT_BG_URL = "/src/assets/images/bg_stage_spotlight_1797895192468.jpg";
-export const RAINY_WINDOW_BG_URL = "/src/assets/images/bg_rainy_window_1797895191138.jpg";
-export const COSMIC_NEBULA_BG_URL = "/src/assets/images/bg_cosmic_nebula_1797895192669.jpg";
-export const FOREST_MIST_BG_URL = "/src/assets/images/bg_forest_mist_1797895208356.jpg";
-export const MOONLIT_OCEAN_BG_URL = "/src/assets/images/bg_moonlit_ocean_1797895207926.jpg";
-export const NEON_CITY_BG_URL = "/src/assets/images/bg_neon_city_1798074743290.jpg";
-export const DESERT_SUNSET_BG_URL = "/src/assets/images/bg_desert_sunset_1798074743793.jpg";
-export const CONCERT_CROWD_BG_URL = "/src/assets/images/bg_concert_crowd_1798074744927.jpg";
+export const DUSK_HORIZON_BG_URL = "/assets/images/bg_dusk_horizon_1797866388728.jpg";
+export const STUDIO_BOKEH_BG_URL = "/assets/images/bg_vinyl_studio_1797866389247.jpg";
+export const STAGE_SPOTLIGHT_BG_URL = "/assets/images/bg_stage_spotlight_1797895192468.jpg";
+export const RAINY_WINDOW_BG_URL = "/assets/images/bg_rainy_window_1797895191138.jpg";
+export const COSMIC_NEBULA_BG_URL = "/assets/images/bg_cosmic_nebula_1797895192669.jpg";
+export const FOREST_MIST_BG_URL = "/assets/images/bg_forest_mist_1797895208356.jpg";
+export const MOONLIT_OCEAN_BG_URL = "/assets/images/bg_moonlit_ocean_1797895207926.jpg";
+export const NEON_CITY_BG_URL = "/assets/images/bg_neon_city_1798074743290.jpg";
+export const DESERT_SUNSET_BG_URL = "/assets/images/bg_desert_sunset_1798074743793.jpg";
+export const CONCERT_CROWD_BG_URL = "/assets/images/bg_concert_crowd_1798074744927.jpg";
 
 export const DEFAULT_STUDIO_STATE: StudioState = {
   activePreset: "melancholic_slow_rock",
@@ -55,7 +55,7 @@ export const DEFAULT_STUDIO_STATE: StudioState = {
 
   songTitle: "",
   artistName: "TY MUSIC STUDIO",
-  watermark: "TY Visualizer Studio",
+  watermark: "TY MUSIC STUDIO",
   titleFont: "serif",
   titleSize: 48,
   titleColor: "#f8fafc",

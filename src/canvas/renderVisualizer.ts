@@ -129,7 +129,7 @@ export class VisualizerRenderer {
         img.crossOrigin = "anonymous";
         let retried = false;
         img.onerror = () => {
-          if (retried || !preset.imageUrl) return;
+          if (retried || !preset.imageUrl || preset.imageUrl.startsWith("data:")) return;
           retried = true;
           const sep = preset.imageUrl.includes("?") ? "&" : "?";
           img.src = `${preset.imageUrl}${sep}retry=1`;

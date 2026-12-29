@@ -28,7 +28,7 @@ export function PWAInstallButton({ onInstalled }: PWAInstallButtonProps) {
       <button
         type="button"
         data-testid="pwa-install-button"
-        title={isIOS ? "Tambahkan TY Studio ke Layar Utama" : "Install TY Visualizer Studio ke perangkat"}
+        title={isIOS ? "Tambahkan TY MUSIC STUDIO ke Layar Utama" : "Install TY MUSIC STUDIO ke perangkat"}
         aria-label={isIOS ? "Install di iOS" : "Install Aplikasi"}
         onClick={() => void handleClick()}
         className="inline-flex h-7.5 w-7.5 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-amber-500/40 bg-amber-500/12 px-0 text-xs font-medium text-amber-200 transition-colors hover:border-amber-400 hover:bg-amber-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 sm:h-8.5 sm:w-auto sm:px-2.5"

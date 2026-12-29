@@ -1,11 +1,13 @@
 import {
   AudioWaveform,
   Image as ImageIcon,
+  Redo2,
   RotateCcw,
   Sliders,
   SlidersHorizontal,
   Subtitles,
   Type,
+  Undo2,
 } from "lucide-react";
 import type {
   AudioMeterLevels,
@@ -40,6 +42,12 @@ interface ControlSidebarProps {
   onUpdate: (patch: Partial<StudioState>) => void;
   onApplyPreset: (id: QuickPresetId) => void;
   onReset: () => void;
+  canUndo?: boolean;
+  canRedo?: boolean;
+  undoCount?: number;
+  redoCount?: number;
+  onUndo?: () => void;
+  onRedo?: () => void;
   onUploadBgImage: (file: File) => void;
   onUploadBgVideo: (file: File) => void;
   onClearBgMedia: () => void;
@@ -198,16 +206,54 @@ export function ControlSidebar(props: ControlSidebarProps) {
         )}
       </div>
 
-      {/* Footer Reset Action (Scoped to active tab only) */}
-      <div className="shrink-0 border-t border-zinc-800/80 bg-[#0d0d11] px-3 py-2 sm:px-4 sm:py-2.5">
+      {/* Footer Undo / Redo & Scoped Reset Actions */}
+      <div className="flex shrink-0 items-center gap-1.5 border-t border-zinc-800/80 bg-[#0d0d11] px-3 py-2 sm:px-4 sm:py-2.5">
+        {props.onUndo && props.onRedo && (
+          <div className="flex shrink-0 items-center gap-1" role="group" aria-label="Riwayat editan">
+            <button
+              type="button"
+              data-testid="undo-btn"
+              disabled={!props.canUndo}
+              onClick={props.onUndo}
+              aria-label="Undo perubahan terakhir"
+              title={
+                props.canUndo
+                  ? `Undo perubahan terakhir (${props.undoCount ?? 1} langkah) · Ctrl+Z`
+                  : "Belum ada perubahan untuk di-undo · Ctrl+Z"
+              }
+              className="inline-flex h-8 items-center justify-center gap-1 rounded-md border border-zinc-800 bg-zinc-950 px-2.5 text-xs font-medium text-zinc-200 transition-colors hover:border-amber-500/60 hover:bg-zinc-900 hover:text-amber-200 disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+            >
+              <Undo2 className="h-3.5 w-3.5 shrink-0" />
+              <span>Undo</span>
+            </button>
+
+            <button
+              type="button"
+              data-testid="redo-btn"
+              disabled={!props.canRedo}
+              onClick={props.onRedo}
+              aria-label="Redo perubahan"
+              title={
+                props.canRedo
+                  ? `Redo perubahan (${props.redoCount ?? 1} langkah) · Ctrl+Y`
+                  : "Belum ada perubahan untuk di-redo · Ctrl+Y"
+              }
+              className="inline-flex h-8 items-center justify-center gap-1 rounded-md border border-zinc-800 bg-zinc-950 px-2.5 text-xs font-medium text-zinc-200 transition-colors hover:border-amber-500/60 hover:bg-zinc-900 hover:text-amber-200 disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+            >
+              <Redo2 className="h-3.5 w-3.5 shrink-0" />
+              <span>Redo</span>
+            </button>
+          </div>
+        )}
+
         <button
           type="button"
           data-testid="reset-active-tab-btn"
           onClick={onReset}
-          className="inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-md border border-zinc-800 bg-zinc-950 text-xs font-medium text-zinc-400 transition-colors hover:border-zinc-700 hover:bg-zinc-900 hover:text-zinc-200"
+          className="inline-flex h-8 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-md border border-zinc-800 bg-zinc-950 px-2 text-xs font-medium text-zinc-400 transition-colors hover:border-zinc-700 hover:bg-zinc-900 hover:text-zinc-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
         >
-          <RotateCcw className="h-3.5 w-3.5" />
-          <span>Reset Pengaturan {TAB_RESET_LABELS[activeTab]}</span>
+          <RotateCcw className="h-3.5 w-3.5 shrink-0" />
+          <span className="truncate">Reset {TAB_RESET_LABELS[activeTab]}</span>
         </button>
       </div>
     </aside>

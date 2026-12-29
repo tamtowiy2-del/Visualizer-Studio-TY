@@ -1,0 +1,390 @@
+import type {
+  BgColorEffectId,
+  EmotionalFilterId,
+  EmotionalFxSettings,
+  EmotionalParticleId,
+  EmotionalStickerId,
+  EmotionalVideoEffectId,
+  StickerPositionId,
+} from "../types/phase2";
+
+export interface CatalogOption<T extends string> {
+  id: T;
+  label: string;
+  group?: string;
+  preview?: string;
+}
+
+export interface ProceduralBgMeta {
+  id: string;
+  name: string;
+  mood: string;
+  isAnimated: boolean;
+  /** CSS gradient preview for compact library thumbnails */
+  previewCss: string;
+  palette: [string, string, string];
+}
+
+export const PROCEDURAL_STATIC_BGS: ProceduralBgMeta[] = [
+  {
+    id: "static_midnight_velvet",
+    name: "Beludru Malam",
+    mood: "Elegan",
+    isAnimated: false,
+    previewCss: "radial-gradient(circle at 30% 25%, #3b2d63 0%, #141226 55%, #07070b 100%)",
+    palette: ["#3b2d63", "#141226", "#07070b"],
+  },
+  {
+    id: "static_amber_horizon",
+    name: "Cakrawala Amber",
+    mood: "Hangat",
+    isAnimated: false,
+    previewCss: "linear-gradient(180deg, #1b111a 0%, #7c3525 58%, #e8a24a 100%)",
+    palette: ["#1b111a", "#7c3525", "#e8a24a"],
+  },
+  {
+    id: "static_twilight_lake",
+    name: "Danau Senja Ungu",
+    mood: "Damai",
+    isAnimated: false,
+    previewCss: "linear-gradient(180deg, #27224f 0%, #704b7a 48%, #212e45 100%)",
+    palette: ["#27224f", "#704b7a", "#212e45"],
+  },
+  {
+    id: "static_sage_mist",
+    name: "Kabut Zamrud",
+    mood: "Sejuk",
+    isAnimated: false,
+    previewCss: "linear-gradient(180deg, #0d2120 0%, #1f4f4a 52%, #091314 100%)",
+    palette: ["#0d2120", "#1f4f4a", "#091314"],
+  },
+  {
+    id: "static_rose_dusk",
+    name: "Senja Mawar",
+    mood: "Romantis",
+    isAnimated: false,
+    previewCss: "linear-gradient(160deg, #26101e 0%, #83324d 50%, #e09f96 100%)",
+    palette: ["#26101e", "#83324d", "#e09f96"],
+  },
+  {
+    id: "static_obsidian_gold",
+    name: "Obsidian Emas",
+    mood: "Mewah",
+    isAnimated: false,
+    previewCss: "radial-gradient(circle at 70% 25%, #6a4d19 0%, #191512 52%, #08080a 100%)",
+    palette: ["#6a4d19", "#191512", "#08080a"],
+  },
+  {
+    id: "static_arctic_blue",
+    name: "Langit Arktik",
+    mood: "Sendu",
+    isAnimated: false,
+    previewCss: "linear-gradient(180deg, #0b1628 0%, #1f4369 52%, #6da4c9 100%)",
+    palette: ["#0b1628", "#1f4369", "#6da4c9"],
+  },
+  {
+    id: "static_mocha_paper",
+    name: "Kertas Kopi",
+    mood: "Nostalgia",
+    isAnimated: false,
+    previewCss: "linear-gradient(145deg, #2b1d16 0%, #5c3e2e 50%, #1c1310 100%)",
+    palette: ["#2b1d16", "#5c3e2e", "#1c1310"],
+  },
+  {
+    id: "static_indigo_mountain",
+    name: "Puncak Indigo",
+    mood: "Reflektif",
+    isAnimated: false,
+    previewCss: "linear-gradient(180deg, #10132e 0%, #2b3570 50%, #0b0d1b 100%)",
+    palette: ["#10132e", "#2b3570", "#0b0d1b"],
+  },
+  {
+    id: "static_silk_noir",
+    name: "Sutra Monokrom",
+    mood: "Klasik",
+    isAnimated: false,
+    previewCss: "linear-gradient(135deg, #0d0d0f 0%, #3a3a42 48%, #09090b 100%)",
+    palette: ["#0d0d0f", "#3a3a42", "#09090b"],
+  },
+];
+
+export const PROCEDURAL_ANIMATED_BGS: ProceduralBgMeta[] = [
+  {
+    id: "anim_aurora_drift",
+    name: "Aurora Bergerak",
+    mood: "Magis",
+    isAnimated: true,
+    previewCss: "linear-gradient(135deg, #061420 0%, #0d9488 45%, #7c3aed 100%)",
+    palette: ["#061420", "#0d9488", "#7c3aed"],
+  },
+  {
+    id: "anim_rain_streaks",
+    name: "Hujan Kaca Hidup",
+    mood: "Melankolis",
+    isAnimated: true,
+    previewCss: "linear-gradient(180deg, #0b1623 0%, #1f3b52 55%, #0a1019 100%)",
+    palette: ["#0b1623", "#1f3b52", "#0a1019"],
+  },
+  {
+    id: "anim_starfield_warp",
+    name: "Bintang Meluncur",
+    mood: "Mimpi",
+    isAnimated: true,
+    previewCss: "radial-gradient(circle at 50% 50%, #2e2059 0%, #0c0d1f 55%, #04040a 100%)",
+    palette: ["#2e2059", "#0c0d1f", "#04040a"],
+  },
+  {
+    id: "anim_bokeh_float",
+    name: "Bokeh Emas Melayang",
+    mood: "Hangat",
+    isAnimated: true,
+    previewCss: "radial-gradient(circle at 35% 40%, #d97706 0%, #3b1d12 50%, #0b0706 100%)",
+    palette: ["#d97706", "#3b1d12", "#0b0706"],
+  },
+  {
+    id: "anim_ocean_waves",
+    name: "Ombak Rembulan",
+    mood: "Tenang",
+    isAnimated: true,
+    previewCss: "linear-gradient(180deg, #0f1b33 0%, #1d4e78 56%, #0b243b 100%)",
+    palette: ["#0f1b33", "#1d4e78", "#0b243b"],
+  },
+  {
+    id: "anim_cloud_drift",
+    name: "Awan Senja Mengalir",
+    mood: "Sendu",
+    isAnimated: true,
+    previewCss: "linear-gradient(180deg, #2b1a3d 0%, #9b4f6c 55%, #f2b483 100%)",
+    palette: ["#2b1a3d", "#9b4f6c", "#f2b483"],
+  },
+  {
+    id: "anim_fireflies_night",
+    name: "Kunang-Kunang Malam",
+    mood: "Puitis",
+    isAnimated: true,
+    previewCss: "radial-gradient(circle at 55% 60%, #1a3b2e 0%, #0a1f18 55%, #040a08 100%)",
+    palette: ["#1a3b2e", "#0a1f18", "#040a08"],
+  },
+  {
+    id: "anim_neon_grid",
+    name: "Grid Neon Retrowave",
+    mood: "Energetik",
+    isAnimated: true,
+    previewCss: "linear-gradient(180deg, #160729 0%, #6d28d9 48%, #db2777 100%)",
+    palette: ["#160729", "#6d28d9", "#db2777"],
+  },
+  {
+    id: "anim_sunbeams",
+    name: "Sinar Pagi Berpendar",
+    mood: "Harapan",
+    isAnimated: true,
+    previewCss: "linear-gradient(155deg, #26160a 0%, #b45309 48%, #fde68a 100%)",
+    palette: ["#26160a", "#b45309", "#fde68a"],
+  },
+  {
+    id: "anim_liquid_sunset",
+    name: "Senja Cair Mengalir",
+    mood: "Sinematik",
+    isAnimated: true,
+    previewCss: "linear-gradient(135deg, #3b0d2c 0%, #b91c1c 45%, #f59e0b 100%)",
+    palette: ["#3b0d2c", "#b91c1c", "#f59e0b"],
+  },
+];
+
+export const BG_COLOR_EFFECT_OPTIONS: Array<CatalogOption<BgColorEffectId>> = [
+  { id: "none", label: "Tanpa Efek", preview: "linear-gradient(135deg,#27272a,#09090b)" },
+  { id: "amber_glow", label: "Amber Glow", preview: "radial-gradient(circle,#f59e0b,#18181b)" },
+  { id: "blue_mist", label: "Kabut Biru", preview: "linear-gradient(180deg,#0284c7,#0f172a)" },
+  { id: "rose_blush", label: "Semburat Mawar", preview: "linear-gradient(135deg,#e11d48,#18181b)" },
+  { id: "violet_haze", label: "Aura Violet", preview: "linear-gradient(135deg,#7c3aed,#09090b)" },
+  { id: "emerald_aura", label: "Zamrud Lembut", preview: "linear-gradient(135deg,#059669,#052e16)" },
+  { id: "sunset_gradient", label: "Gradasi Senja", preview: "linear-gradient(180deg,#ea580c,#701a75)" },
+  { id: "midnight_fade", label: "Malam Pekat", preview: "linear-gradient(180deg,#1e3a8a,#020617)" },
+  { id: "crimson_pulse", label: "Merah Dramatis", preview: "radial-gradient(circle,#be123c,#09090b)" },
+  { id: "gold_rim", label: "Bingkai Emas", preview: "radial-gradient(circle,#09090b 35%,#d97706 100%)" },
+  { id: "cyan_horizon", label: "Horizon Sian", preview: "linear-gradient(180deg,#0f172a,#06b6d4)" },
+  { id: "aurora_wash", label: "Sapuan Aurora", preview: "linear-gradient(120deg,#14b8a6,#6366f1)" },
+  { id: "peach_cream", label: "Peach Hangat", preview: "linear-gradient(135deg,#fdba74,#7c2d12)" },
+  { id: "indigo_depth", label: "Kedalaman Indigo", preview: "linear-gradient(180deg,#312e81,#09090b)" },
+  { id: "mocha_warm", label: "Kopi Hangat", preview: "linear-gradient(135deg,#78350f,#1c1917)" },
+  { id: "teal_duotone", label: "Teal Duotone", preview: "linear-gradient(135deg,#0d9488,#0f172a)" },
+  { id: "magenta_dream", label: "Mimpi Magenta", preview: "linear-gradient(135deg,#c026d3,#1e1b4b)" },
+  { id: "obsidian_edge", label: "Tepi Obsidian", preview: "radial-gradient(circle,#27272a,#000000)" },
+  { id: "coral_breeze", label: "Angin Koral", preview: "linear-gradient(135deg,#fb7185,#7c2d12)" },
+  { id: "nordic_ice", label: "Es Nordik", preview: "linear-gradient(180deg,#67e8f9,#0c4a6e)" },
+];
+
+export const EMOTIONAL_PARTICLE_OPTIONS: Array<CatalogOption<EmotionalParticleId>> = [
+  { id: "none", label: "Tanpa Partikel" },
+  { id: "dust_gold", label: "Debu Emas" },
+  { id: "snow_soft", label: "Salju Halus" },
+  { id: "rain_light", label: "Hujan Rintik" },
+  { id: "rain_heavy", label: "Hujan Deras" },
+  { id: "bokeh_warm", label: "Bokeh Hangat" },
+  { id: "bokeh_cool", label: "Bokeh Sejuk" },
+  { id: "hearts_float", label: "Hati Melayang" },
+  { id: "petals_rose", label: "Kelopak Mawar" },
+  { id: "petals_sakura", label: "Kelopak Sakura" },
+  { id: "fireflies", label: "Kunang-Kunang" },
+  { id: "stars_twinkle", label: "Bintang Berkelip" },
+  { id: "sparks_amber", label: "Percikan Amber" },
+  { id: "embers_rise", label: "Bara Api Naik" },
+  { id: "bubbles_soft", label: "Gelembung Halus" },
+  { id: "leaves_autumn", label: "Daun Gugur" },
+  { id: "notes_music", label: "Not Musik" },
+  { id: "confetti_gold", label: "Konfeti Emas" },
+  { id: "feathers_white", label: "Bulu Putih" },
+  { id: "ash_drift", label: "Abu Melayang" },
+  { id: "sparkles_white", label: "Kilau Putih" },
+  { id: "meteor_streaks", label: "Meteor Jatuh" },
+  { id: "orbs_violet", label: "Orb Violet" },
+  { id: "orbs_cyan", label: "Orb Sian" },
+  { id: "prism_shards", label: "Pecahan Prisma" },
+  { id: "dandelion", label: "Bunga Dandelion" },
+  { id: "fog_puffs", label: "Kabut Melayang" },
+  { id: "ripple_rings", label: "Riak Cahaya" },
+  { id: "glitter_rain", label: "Hujan Glitter" },
+  { id: "constellation", label: "Rasi Bintang" },
+];
+
+export const EMOTIONAL_VIDEO_EFFECT_OPTIONS: Array<CatalogOption<EmotionalVideoEffectId>> = [
+  { id: "none", label: "Tanpa Efek Video" },
+  { id: "light_leak_warm", label: "Light Leak Hangat" },
+  { id: "light_leak_cool", label: "Light Leak Biru" },
+  { id: "lens_flare", label: "Lens Flare" },
+  { id: "vhs_retro", label: "VHS Retro" },
+  { id: "scanlines", label: "Garis TV Scan" },
+  { id: "chromatic_split", label: "Pergeseran RGB" },
+  { id: "film_flicker", label: "Kedip Film Lama" },
+  { id: "letterbox_classic", label: "Letterbox Klasik" },
+  { id: "letterbox_wide", label: "Letterbox Lebar" },
+  { id: "border_frame_gold", label: "Bingkai Emas Tipis" },
+  { id: "border_polaroid", label: "Bingkai Polaroid" },
+  { id: "soft_bloom", label: "Soft Bloom" },
+  { id: "dream_haze", label: "Kabut Mimpi" },
+  { id: "camera_shake", label: "Guncang Halus" },
+  { id: "heartbeat_zoom", label: "Zoom Detak Jantung" },
+  { id: "vignette_pulse", label: "Vignette Berdenyut" },
+  { id: "prism_edges", label: "Tepi Prisma" },
+  { id: "sun_rays", label: "Berkas Sinar" },
+  { id: "rain_on_glass", label: "Tetesan Kaca" },
+  { id: "spotlight_sweep", label: "Sorot Panggung" },
+  { id: "duotone_sweep", label: "Sapuan Duotone" },
+  { id: "crt_glow", label: "Cahaya CRT" },
+  { id: "film_scratches", label: "Goresan Seluloid" },
+  { id: "mirror_sides", label: "Refleksi Tepi" },
+  { id: "fade_breathe", label: "Napas Gelap-Terang" },
+  { id: "flash_beat", label: "Kilat Beat" },
+  { id: "corners_dark", label: "Sudut Sinema Gelap" },
+  { id: "horizon_glow", label: "Cahaya Horizon" },
+  { id: "cinema_matte", label: "Matte Bioskop" },
+];
+
+export const EMOTIONAL_FILTER_OPTIONS: Array<CatalogOption<EmotionalFilterId>> = [
+  { id: "none", label: "Asli", preview: "linear-gradient(135deg,#52525b,#18181b)" },
+  { id: "warm_glow", label: "Warm Glow", preview: "linear-gradient(135deg,#f59e0b,#78350f)" },
+  { id: "cool_tone", label: "Cool Tone", preview: "linear-gradient(135deg,#38bdf8,#1e3a8a)" },
+  { id: "matte_film", label: "Matte Film", preview: "linear-gradient(135deg,#a1a1aa,#27272a)" },
+  { id: "fade_bw", label: "Fade B&W", preview: "linear-gradient(135deg,#d4d4d8,#18181b)" },
+  { id: "high_contrast", label: "Kontras Tajam", preview: "linear-gradient(135deg,#ffffff,#000000)" },
+  { id: "soft_pastel", label: "Pastel Lembut", preview: "linear-gradient(135deg,#fbcfe8,#bfdbfe)" },
+  { id: "kodak_warm", label: "Kodak Hangat", preview: "linear-gradient(135deg,#fbbf24,#9a3412)" },
+  { id: "fuji_green", label: "Fuji Hijau", preview: "linear-gradient(135deg,#34d399,#1e293b)" },
+  { id: "polaroid_fade", label: "Polaroid Pudar", preview: "linear-gradient(135deg,#fde68a,#71717a)" },
+  { id: "sepia_soft", label: "Sepia Lembut", preview: "linear-gradient(135deg,#d6bc9c,#5c4033)" },
+  { id: "rose_tint", label: "Semu Mawar", preview: "linear-gradient(135deg,#fb7185,#4c0519)" },
+  { id: "violet_mood", label: "Mood Violet", preview: "linear-gradient(135deg,#a78bfa,#1e1b4b)" },
+  { id: "golden_wash", label: "Golden Wash", preview: "linear-gradient(135deg,#fcd34d,#713f12)" },
+  { id: "deep_shadow", label: "Bayangan Dalam", preview: "linear-gradient(135deg,#3f3f46,#09090b)" },
+  { id: "crisp_hd", label: "Crisp HD", preview: "linear-gradient(135deg,#e4e4e7,#0f172a)" },
+  { id: "muted_melancholy", label: "Melankolis Redup", preview: "linear-gradient(135deg,#64748b,#0f172a)" },
+  { id: "sunset_warmth", label: "Hangat Senja", preview: "linear-gradient(135deg,#fb923c,#881337)" },
+  { id: "blue_hour", label: "Blue Hour", preview: "linear-gradient(135deg,#60a5fa,#172554)" },
+  { id: "coffee_tone", label: "Nuansa Kopi", preview: "linear-gradient(135deg,#b45309,#292524)" },
+  { id: "cherry_noir", label: "Cherry Noir", preview: "linear-gradient(135deg,#e11d48,#09090b)" },
+  { id: "cyber_cool", label: "Cyber Cool", preview: "linear-gradient(135deg,#22d3ee,#581c87)" },
+  { id: "misty_white", label: "Kabut Putih", preview: "linear-gradient(135deg,#f4f4f5,#52525b)" },
+  { id: "retro_70s", label: "Retro 70an", preview: "linear-gradient(135deg,#d97706,#422006)" },
+  { id: "retro_90s", label: "Retro 90an", preview: "linear-gradient(135deg,#2dd4bf,#312e81)" },
+  { id: "amber_noir", label: "Amber Noir", preview: "linear-gradient(135deg,#f59e0b,#09090b)" },
+  { id: "ice_silver", label: "Perak Es", preview: "linear-gradient(135deg,#cbd5e1,#1e293b)" },
+  { id: "velvet_red", label: "Merah Beludru", preview: "linear-gradient(135deg,#b91c1c,#18181b)" },
+  { id: "jade_cinema", label: "Sinema Giok", preview: "linear-gradient(135deg,#10b981,#064e3b)" },
+  { id: "dream_soft", label: "Mimpi Lembut", preview: "linear-gradient(135deg,#f5d0fe,#312e81)" },
+];
+
+export const EMOTIONAL_STICKER_OPTIONS: Array<CatalogOption<EmotionalStickerId>> = [
+  { id: "none", label: "Tanpa Stiker" },
+  { id: "heart_outline", label: "Hati Garis" },
+  { id: "heart_double", label: "Dua Hati" },
+  { id: "music_note", label: "Not Musik" },
+  { id: "vinyl_disc", label: "Piringan Hitam" },
+  { id: "cassette_tape", label: "Kaset Retro" },
+  { id: "moon_crescent", label: "Bulan Sabit" },
+  { id: "star_spark", label: "Bintang Kilau" },
+  { id: "quote_mark", label: "Tanda Kutip" },
+  { id: "rec_badge", label: "Label REC" },
+  { id: "now_playing", label: "Now Playing" },
+  { id: "sound_wave", label: "Gelombang Suara" },
+  { id: "butterfly", label: "Kupu-Kupu" },
+  { id: "rose_emblem", label: "Mawar Minimal" },
+  { id: "coffee_warm", label: "Cangkir Kopi" },
+  { id: "paper_plane", label: "Pesawat Kertas" },
+  { id: "envelope_love", label: "Surat Rindu" },
+  { id: "infinity_gold", label: "Simbol Abadi" },
+  { id: "halo_ring", label: "Cincin Cahaya" },
+  { id: "candle_flame", label: "Lilin Malam" },
+  { id: "raindrop_pair", label: "Tetes Hujan" },
+  { id: "star_cluster", label: "Gugus Bintang" },
+  { id: "crown_gold", label: "Mahkota Emas" },
+  { id: "diamond_line", label: "Berlian Garis" },
+  { id: "leaf_branch", label: "Ranting Daun" },
+  { id: "headphones", label: "Headphone" },
+  { id: "microphone", label: "Mikrofon" },
+  { id: "compass_star", label: "Kompas Bintang" },
+  { id: "clock_midnight", label: "Jam Tengah Malam" },
+  { id: "bookmark_ribbon", label: "Pita Penanda" },
+];
+
+export const STICKER_POSITION_OPTIONS: Array<{ id: StickerPositionId; label: string }> = [
+  { id: "top_left", label: "Kiri Atas" },
+  { id: "top_center", label: "Tengah Atas" },
+  { id: "top_right", label: "Kanan Atas" },
+  { id: "center_left", label: "Tengah Kiri" },
+  { id: "center_right", label: "Tengah Kanan" },
+  { id: "bottom_left", label: "Kiri Bawah" },
+  { id: "bottom_center", label: "Tengah Bawah" },
+  { id: "bottom_right", label: "Kanan Bawah" },
+];
+
+export const DEFAULT_EMOTIONAL_FX: EmotionalFxSettings = {
+  bgColorEffect: "none",
+  particle: "none",
+  particleIntensity: 0.85,
+  videoEffect: "none",
+  filter: "none",
+  sticker: "none",
+  stickerPosition: "top_right",
+  stickerScale: 1.0,
+  syncProjectSubtitles: true,
+};
+
+export function resolveEmotionalFx(fx?: Partial<EmotionalFxSettings> | null): EmotionalFxSettings {
+  return {
+    bgColorEffect: fx?.bgColorEffect ?? DEFAULT_EMOTIONAL_FX.bgColorEffect,
+    particle: fx?.particle ?? DEFAULT_EMOTIONAL_FX.particle,
+    particleIntensity:
+      typeof fx?.particleIntensity === "number" && Number.isFinite(fx.particleIntensity)
+        ? Math.max(0.2, Math.min(1.5, fx.particleIntensity))
+        : DEFAULT_EMOTIONAL_FX.particleIntensity,
+    videoEffect: fx?.videoEffect ?? DEFAULT_EMOTIONAL_FX.videoEffect,
+    filter: fx?.filter ?? DEFAULT_EMOTIONAL_FX.filter,
+    sticker: fx?.sticker ?? DEFAULT_EMOTIONAL_FX.sticker,
+    stickerPosition: fx?.stickerPosition ?? DEFAULT_EMOTIONAL_FX.stickerPosition,
+    stickerScale:
+      typeof fx?.stickerScale === "number" && Number.isFinite(fx.stickerScale)
+        ? Math.max(0.6, Math.min(1.8, fx.stickerScale))
+        : DEFAULT_EMOTIONAL_FX.stickerScale,
+    syncProjectSubtitles: fx?.syncProjectSubtitles ?? DEFAULT_EMOTIONAL_FX.syncProjectSubtitles,
+  };
+}

@@ -43,6 +43,7 @@ import { COVER_ART_SPECS, generateCoverArtBundle } from "../utils/coverArtGenera
 import { formatTime } from "../utils/lrc";
 import { formatStorageBytes } from "../utils/studioStorage";
 import { getExportDimensions } from "../utils/visualizerMath";
+import { verifyZipBlobIntegrity } from "../utils/packageValidation";
 import {
   buildStoreZipBlob,
   estimateZipOverheadBytes,
@@ -75,6 +76,18 @@ interface ContentPackageModalProps {
   bgVideoEl: HTMLVideoElement | null;
   logoImageEl: HTMLImageElement | null;
   presetBgImages?: Map<string, HTMLImageElement>;
+  onRecordHistory?: (params: {
+    projectName: string;
+    packageRootName: string;
+    zipFilename: string;
+    fileCount: number;
+    sizeBytes: number;
+    status: "completed" | "failed" | "cancelled";
+    verifiedCrc: boolean;
+    zipBlob?: Blob | null;
+    errorMessage?: string | null;
+    categoriesIncluded?: string[];
+  }) => Promise<void>;
   onNotify: (msg: string) => void;
 }
 
@@ -113,6 +126,7 @@ export function ContentPackageModal({
   bgVideoEl,
   logoImageEl,
   presetBgImages,
+  onRecordHistory,
   onNotify,
 }: ContentPackageModalProps) {
   const [selection, setSelection] = useState<ContentPackageSelection>(
@@ -137,6 +151,17 @@ export function ContentPackageModal({
       if (url) URL.revokeObjectURL(url);
     };
   }, [zipResult?.url]);
+
+  useEffect(() => {
+    if (!isOpen || isExporting) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isOpen, isExporting, onClose]);
 
   const projectName = state.songTitle.trim() || "TY_Visualizer";
   const packageRoot = useMemo(() => buildPackageRootName(projectName), [projectName]);
@@ -466,24 +491,58 @@ export function ContentPackageModal({
       });
 
       const zipFilename = `${packageRoot}.zip`;
+      setExportPhase("Memverifikasi integritas CRC-32 arsip ZIP...");
+      setExportPercent(94);
+      const integrity = await verifyZipBlobIntegrity(zipBlob);
+      if (!integrity.valid) {
+        throw new Error(
+          integrity.errors[0] || "Verifikasi integritas arsip ZIP gagal.",
+        );
+      }
+
       const url = URL.createObjectURL(zipBlob);
       setExportPercent(100);
-      setExportPhase("Content Package siap diunduh!");
+      setExportPhase("Content Package terverifikasi & siap diunduh!");
       setZipResult({
         url,
         filename: zipFilename,
         sizeBytes: zipBlob.size,
-        fileCount: entries.length,
+        fileCount: integrity.entryCount,
         skipped: skippedComponents,
       });
-      onNotify(`Content Package berhasil dibuat (${entries.length} file, ${formatStorageBytes(zipBlob.size)})`);
+      if (onRecordHistory) {
+        void onRecordHistory({
+          projectName,
+          packageRootName: packageRoot,
+          zipFilename,
+          fileCount: integrity.entryCount,
+          sizeBytes: zipBlob.size,
+          status: "completed",
+          verifiedCrc: true,
+          zipBlob,
+          categoriesIncluded: ["VIDEO", "AUDIO", "COVER_ART", "LYRICS", "PROMOTION", "PROJECT_INFO"],
+        });
+      }
+      onNotify(`Content Package terverifikasi (${integrity.entryCount} file, ${formatStorageBytes(zipBlob.size)})`);
     } catch (err) {
-      if (err instanceof DOMException && err.name === "AbortError") {
-        setExportError("Ekspor Content Package dibatalkan.");
-      } else {
-        setExportError(
-          err instanceof Error ? err.message : "Gagal membuat arsip ZIP Content Package.",
-        );
+      const isCancelled = err instanceof DOMException && err.name === "AbortError";
+      const msg = isCancelled
+        ? "Ekspor Content Package dibatalkan."
+        : err instanceof Error
+          ? err.message
+          : "Gagal membuat arsip ZIP Content Package.";
+      setExportError(msg);
+      if (onRecordHistory) {
+        void onRecordHistory({
+          projectName,
+          packageRootName: packageRoot,
+          zipFilename: `${packageRoot}.zip`,
+          fileCount: 0,
+          sizeBytes: 0,
+          status: isCancelled ? "cancelled" : "failed",
+          verifiedCrc: false,
+          errorMessage: msg,
+        });
       }
     } finally {
       abortRef.current = null;

@@ -478,6 +478,54 @@ export async function deleteNamedLibraryProject(id: string): Promise<void> {
   await txDone(tx);
 }
 
+export async function renameNamedLibraryProject(
+  id: string,
+  newName: string,
+): Promise<SavedLibraryProject | null> {
+  if (!isIndexedDbAvailable()) return null;
+  const trimmed = newName.trim();
+  if (!trimmed) return null;
+  const db = await openDb();
+  const tx = db.transaction(STORE_PROJECTS, "readwrite");
+  const store = tx.objectStore(STORE_PROJECTS);
+  const existing = (await reqToPromise(store.get(id))) as StoredProjectRecord | undefined;
+  if (!existing) return null;
+  const updated: StoredProjectRecord = {
+    ...existing,
+    name: trimmed,
+    updatedAt: Date.now(),
+  };
+  store.put(updated);
+  await txDone(tx);
+  const { media: _media, ...summary } = updated;
+  return summary;
+}
+
+export async function duplicateNamedLibraryProject(
+  id: string,
+): Promise<SavedLibraryProject | null> {
+  if (!isIndexedDbAvailable()) return null;
+  const db = await openDb();
+  const now = Date.now();
+  const newId = `proj-${now}-${Math.random().toString(36).slice(2, 7)}`;
+  const tx = db.transaction(STORE_PROJECTS, "readwrite");
+  const store = tx.objectStore(STORE_PROJECTS);
+  const existing = (await reqToPromise(store.get(id))) as StoredProjectRecord | undefined;
+  if (!existing) return null;
+  // Reuses existing audioAssetId reference without duplicating binary audio bytes
+  const copy: StoredProjectRecord = {
+    ...existing,
+    id: newId,
+    name: `${existing.name} (Salinan)`,
+    createdAt: now,
+    updatedAt: now,
+  };
+  store.put(copy);
+  await txDone(tx);
+  const { media: _media, ...summary } = copy;
+  return summary;
+}
+
 export async function saveBrandingPreset(params: {
   id?: string;
   name: string;

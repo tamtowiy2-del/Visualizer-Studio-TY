@@ -199,7 +199,7 @@ export function ExportModal({
         type: downloadBlob.type || "video/mp4",
       });
       await navigator.share({
-        title: songTitle || "TY Visualizer Studio",
+        title: songTitle || "TY MUSIC STUDIO",
         text: `${songTitle || "Visualizer"} - ${artistName || "TY MUSIC STUDIO"}`,
         files: [file],
       });
@@ -446,9 +446,11 @@ export function ExportModal({
 
           {/* Native format status info */}
           <p className="rounded-md border border-zinc-800 bg-zinc-900/50 px-3 py-2 text-[11px] text-zinc-400">
-            {supportsNativeMp4 || activeSpeedMode === "fast"
-              ? "Format output aktif: MP4 (H.264 / AAC) dengan perbaikan header durasi otomatis agar terbaca penuh di semua perangkat."
-              : "Format cadangan aktif: WebM dengan perbaikan metadata durasi otomatis."}
+            {activeSpeedMode === "fast"
+              ? "Format output otomatis: MP4 (H.264 / AAC) bila didukung perangkat, atau WebM (VP8/VP9 + Opus) dengan metadata durasi lengkap."
+              : supportsNativeMp4
+                ? "Format output aktif: MP4 (H.264 / AAC) dengan perbaikan header durasi otomatis agar terbaca penuh di semua perangkat."
+                : "Format cadangan aktif: WebM dengan perbaikan metadata durasi otomatis."}
           </p>
 
           {exportError && (

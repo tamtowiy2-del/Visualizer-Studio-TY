@@ -485,6 +485,286 @@ async function startServer() {
     });
   });
 
+  app.post("/api/ai/generate-content", async (req, res) => {
+    if (!process.env.GEMINI_API_KEY || !process.env.GEMINI_API_KEY.trim()) {
+      res.status(503).json({
+        error:
+          "Kunci Gemini AI belum tersedia di server. Silakan atur GEMINI_API_KEY pada panel Settings > Secrets.",
+      });
+      return;
+    }
+
+    const body = (req.body ?? {}) as {
+      songTitle?: unknown;
+      lyrics?: unknown;
+      theme?: unknown;
+      genre?: unknown;
+      mood?: unknown;
+      targetPlatform?: unknown;
+      durationSec?: unknown;
+      audioName?: unknown;
+      hasAudioAnalysis?: unknown;
+      audioHighlights?: unknown;
+    };
+
+    const sanitize = (v: unknown, maxLen: number): string =>
+      typeof v === "string" ? v.replace(/\0/g, "").trim().slice(0, maxLen) : "";
+
+    const songTitle = sanitize(body.songTitle, 140);
+    const lyrics = sanitize(body.lyrics, 8000);
+    const theme = sanitize(body.theme, 400);
+    const genre = sanitize(body.genre, 80);
+    const mood = sanitize(body.mood, 120);
+    const targetPlatform = sanitize(body.targetPlatform, 40) || "TikTok";
+    const audioName = sanitize(body.audioName, 160);
+    const durationSec =
+      typeof body.durationSec === "number" && Number.isFinite(body.durationSec) && body.durationSec > 0
+        ? Math.min(3600, body.durationSec)
+        : 0;
+
+    if (!songTitle && !lyrics && !theme) {
+      res.status(400).json({
+        error: "Isi minimal Judul Lagu, Lirik, atau Tema terlebih dahulu.",
+      });
+      return;
+    }
+
+    const rawHighlights = Array.isArray(body.audioHighlights) ? body.audioHighlights : [];
+    const audioHighlights = rawHighlights
+      .slice(0, 5)
+      .map((item) => {
+        const h = (item ?? {}) as Record<string, unknown>;
+        const startSec = Number(h.startSec);
+        const endSec = Number(h.endSec);
+        const score = Number(h.score);
+        if (!Number.isFinite(startSec) || !Number.isFinite(endSec) || endSec <= startSec) {
+          return null;
+        }
+        return {
+          startSec: Number(Math.max(0, startSec).toFixed(1)),
+          endSec: Number(Math.min(durationSec > 0 ? durationSec : 3600, endSec).toFixed(1)),
+          score: Number.isFinite(score) ? Number(score.toFixed(2)) : 0.8,
+          label: sanitize(h.label, 80) || "Puncak Energi",
+        };
+      })
+      .filter((x): x is { startSec: number; endSec: number; score: number; label: string } => x !== null);
+
+    const hasAudioAnalysis = Boolean(body.hasAudioAnalysis) && audioHighlights.length > 0;
+
+    const systemInstruction = [
+      "Anda adalah asisten kreatif musik, penulis cerita emosional, dan sutradara konten pendek profesional untuk TY MUSIC STUDIO.",
+      "Selalu jawab dalam Bahasa Indonesia yang alami, puitis namun tetap membumi dan mudah diedit pengguna.",
+      "ATURAN KETAT:",
+      "1. DILARANG menjanjikan atau mengklaim bahwa suatu konten 'pasti viral', 'dijamin FYP', atau menjamin jumlah tayangan.",
+      "2. Gunakan informasi yang diberikan (judul, lirik, tema, genre, mood, target platform). Jangan mengarang fakta pribadi penyanyi.",
+      "3. Untuk storyboard, berikan 4 sampai 5 scene berurutan dengan durationSec antara 3 sampai 7 detik.",
+      "4. Untuk hashtags, berikan 8 sampai 12 tagar relevan diawali tanda #.",
+      hasAudioAnalysis
+        ? "5. Data timestamp puncak energi audio tersedia. Gunakan salah satu rentang timestamp tersebut pada musicSegmentRecommendation dengan basis 'audio_analysis', dan berikan catatan bahwa pengguna tetap dapat mengonfirmasi ulang di pemutar audio."
+        : "5. Analisis audio tidak tersedia. Wajib isi musicSegmentRecommendation.basis = 'lyrics_structure', startSec = null, endSec = null, serta jelaskan bagian lirik mana yang paling kuat secara emosional dan minta pengguna mengonfirmasi timestamp audio secara manual.",
+    ].join("\n");
+
+    const promptParts = [
+      `Judul Lagu: ${songTitle || "(belum diisi)"}`,
+      `Genre: ${genre || "(bebas)"}`,
+      `Mood: ${mood || "(bebas)"}`,
+      `Tema: ${theme || "(ambil dari lirik)"}`,
+      `Target Platform: ${targetPlatform}`,
+      durationSec > 0 ? `Durasi Audio: ${durationSec.toFixed(1)} detik` : "Durasi Audio: belum tersedia",
+      audioName ? `File Audio: ${audioName}` : "File Audio: belum dimuat",
+      hasAudioAnalysis
+        ? `Kandidat Puncak Energi Audio (lokal):\n${audioHighlights
+            .map((h) => `- ${h.startSec}s sampai ${h.endSec}s (skor ${h.score}, ${h.label})`)
+            .join("\n")}`
+        : "Kandidat Timestamp Audio: tidak tersedia.",
+      lyrics ? `\nLirik Lagu:\n${lyrics}` : "\nLirik Lagu: belum diisi (susun berdasarkan judul, tema, dan mood).",
+      "\nHasilkan paket konten kreatif terstruktur sesuai skema JSON yang diminta.",
+    ];
+
+    const responseSchema = {
+      type: "object",
+      properties: {
+        songAnalysis: {
+          type: "object",
+          properties: {
+            mainTheme: { type: "string" },
+            lyricMeaning: { type: "string" },
+            dominantEmotion: { type: "string" },
+            songAtmosphere: { type: "string" },
+            mostEmotionalPart: { type: "string" },
+          },
+          required: [
+            "mainTheme",
+            "lyricMeaning",
+            "dominantEmotion",
+            "songAtmosphere",
+            "mostEmotionalPart",
+          ],
+        },
+        emotionalQuotes: {
+          type: "object",
+          properties: {
+            shortQuotes: { type: "array", items: { type: "string" } },
+            touchingLines: { type: "array", items: { type: "string" } },
+            reflectiveSentences: { type: "array", items: { type: "string" } },
+            openingHooks: { type: "array", items: { type: "string" } },
+          },
+          required: ["shortQuotes", "touchingLines", "reflectiveSentences", "openingHooks"],
+        },
+        videoIdeas: {
+          type: "object",
+          properties: {
+            shortConcept: { type: "string" },
+            storyArc: { type: "string" },
+            recommendedVisuals: { type: "array", items: { type: "string" } },
+            storyboard: {
+              type: "array",
+              items: {
+                type: "object",
+                properties: {
+                  sceneTitle: { type: "string" },
+                  durationSec: { type: "integer" },
+                  overlayText: { type: "string" },
+                  subtitle: { type: "string" },
+                  visualDirection: { type: "string" },
+                  mood: { type: "string" },
+                },
+                required: [
+                  "sceneTitle",
+                  "durationSec",
+                  "overlayText",
+                  "subtitle",
+                  "visualDirection",
+                  "mood",
+                ],
+              },
+            },
+          },
+          required: ["shortConcept", "storyArc", "recommendedVisuals", "storyboard"],
+        },
+        socialMediaContent: {
+          type: "object",
+          properties: {
+            youtubeCaption: { type: "string" },
+            tiktokCaption: { type: "string" },
+            instagramCaption: { type: "string" },
+            facebookCaption: { type: "string" },
+            hashtags: { type: "array", items: { type: "string" } },
+          },
+          required: [
+            "youtubeCaption",
+            "tiktokCaption",
+            "instagramCaption",
+            "facebookCaption",
+            "hashtags",
+          ],
+        },
+        musicSegmentRecommendation: {
+          type: "object",
+          properties: {
+            basis: { type: "string", enum: ["audio_analysis", "lyrics_structure"] },
+            startSec: { type: ["number", "null"] },
+            endSec: { type: ["number", "null"] },
+            sectionLabel: { type: "string" },
+            reason: { type: "string" },
+            confirmationNote: { type: "string" },
+          },
+          required: [
+            "basis",
+            "startSec",
+            "endSec",
+            "sectionLabel",
+            "reason",
+            "confirmationNote",
+          ],
+        },
+      },
+      required: [
+        "songAnalysis",
+        "emotionalQuotes",
+        "videoIdeas",
+        "socialMediaContent",
+        "musicSegmentRecommendation",
+      ],
+    };
+
+    const candidateModels = ["gemini-helium", "gemini-3.5-flash-lite"];
+    let lastError: unknown = null;
+
+    for (const model of candidateModels) {
+      try {
+        const interaction = await ai.interactions.create({
+          model,
+          system_instruction: systemInstruction,
+          input: promptParts.join("\n"),
+          generation_config: {
+            thinking_level: "low",
+          },
+          response_format: {
+            type: "text",
+            mime_type: "application/json",
+            schema: responseSchema,
+          },
+          store: false,
+        });
+
+        const rawText = (interaction.output_text ?? "").trim();
+        if (!rawText) {
+          throw new Error("Respons AI kosong.");
+        }
+        const parsed = JSON.parse(rawText) as Record<string, unknown>;
+        res.json({
+          result: parsed,
+          model,
+          hasAudioAnalysis,
+        });
+        return;
+      } catch (err: unknown) {
+        lastError = err;
+        const status = getErrorStatus(err);
+        const msg = err instanceof Error ? err.message.toLowerCase() : "";
+        console.error(
+          `Error /api/ai/generate-content (${model}, status=${status}):`,
+          err instanceof Error ? err.message : err,
+        );
+        if (
+          status === 429 ||
+          status === 503 ||
+          status === 404 ||
+          msg.includes("rate limit") ||
+          msg.includes("resource_exhausted") ||
+          msg.includes("not found")
+        ) {
+          continue;
+        }
+        break;
+      }
+    }
+
+    const finalStatus = getErrorStatus(lastError);
+    const finalMsg = lastError instanceof Error ? lastError.message : "";
+    const lower = finalMsg.toLowerCase();
+
+    if (finalStatus === 429 || lower.includes("rate limit") || lower.includes("resource_exhausted")) {
+      res.status(429).json({
+        error:
+          "Kuota Gemini AI sedang mencapai batas. Tunggu sebentar lalu coba klik Regenerate.",
+      });
+      return;
+    }
+
+    if (finalStatus === 403 || lower.includes("api_key") || lower.includes("permission_denied")) {
+      res.status(403).json({
+        error: "Kunci Gemini API tidak valid atau ditolak. Periksa kembali Settings > Secrets.",
+      });
+      return;
+    }
+
+    res.status(502).json({
+      error: "Gagal menghasilkan konten dari Gemini AI. Periksa koneksi server lalu coba kembali.",
+    });
+  });
+
   if (!IS_PROD) {
     // Self-destructing SW script so any browser still stuck with an older dev-sw.js
     // immediately purges stale caches, unregisters itself, and reloads cleanly.
@@ -606,7 +886,7 @@ export class ErrorOverlay extends HTMLElement {}
   }
 
   app.listen(PORT, "0.0.0.0", () => {
-    console.log(`TY Visualizer Studio berjalan di http://localhost:${PORT}`);
+    console.log(`TY MUSIC STUDIO berjalan di http://localhost:${PORT}`);
   });
 }
 

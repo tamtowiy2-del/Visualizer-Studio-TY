@@ -386,7 +386,7 @@ export function buildProjectMetadataJson(params: {
     durationSec: Number(Math.max(0, params.durationSec).toFixed(2)),
     durationFormatted: formatTime(Math.max(0, params.durationSec)),
     exportedAt: params.exportedAtIso,
-    generator: "TY Visualizer Studio — Content Package Export",
+    generator: "TY MUSIC STUDIO — Content Package Manager",
     videoSettings: {
       resolution: params.resolution,
       fps: params.fps,

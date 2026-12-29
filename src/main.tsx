@@ -22,7 +22,7 @@ class AppErrorBoundary extends Component<{ children: ReactNode }, ErrorBoundaryS
   }
 
   componentDidCatch(error: Error, info: ErrorInfo) {
-    console.error('TY Visualizer Studio crash:', error, info.componentStack);
+    console.error('TY MUSIC STUDIO crash:', error, info.componentStack);
   }
 
   private handleReload = () => {
@@ -65,7 +65,7 @@ class AppErrorBoundary extends Component<{ children: ReactNode }, ErrorBoundaryS
       <div className="flex min-h-screen flex-col items-center justify-center bg-[#09090b] px-6 text-center text-zinc-100">
         <div className="w-full max-w-md rounded-2xl border border-zinc-800 bg-[#111116] p-7 shadow-2xl">
           <h1 className="text-lg font-semibold text-zinc-100">
-            TY Visualizer Studio Gagal Dimuat
+            TY MUSIC STUDIO Gagal Dimuat
           </h1>
           <p className="mt-2 text-xs leading-relaxed text-zinc-400">
             {this.state.errorMessage || 'Terjadi kendala saat membuka tampilan studio.'}

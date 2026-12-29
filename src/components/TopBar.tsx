@@ -7,6 +7,7 @@ import {
   FileText,
   FolderArchive,
   FolderOpen,
+  LayoutGrid,
   Loader2,
   Maximize2,
   Minimize2,
@@ -45,6 +46,7 @@ interface TopBarProps {
   onAspectRatioChange: (ratio: AspectRatio) => void;
   onImportAudio: (file: File) => void;
   onImportLyrics: (file: File) => void;
+  onBackToDashboard?: () => void;
   onImportOpeningSound: (file: File) => void;
   onClearOpeningSound: () => void;
   onReplayOpening: () => void;
@@ -100,6 +102,7 @@ export function TopBar({
   openingSoundName,
   openingSoundEnabled = true,
   onToggleOpeningSound,
+  onBackToDashboard,
   onAspectRatioChange,
   onImportAudio,
   onImportLyrics,
@@ -200,18 +203,31 @@ export function TopBar({
     <header className="studio-topbar sticky top-0 z-40 flex shrink-0 flex-col gap-1.5 border-b border-zinc-800/80 bg-[#0d0d11] px-2 py-1.5 sm:px-4 sm:py-2 lg:flex-row lg:flex-nowrap lg:items-center lg:justify-between lg:gap-2 lg:px-4 lg:py-2 xl:px-5">
       {/* Row 1 on mobile (lg:contents flattens Brand & Utilities into the desktop single row) */}
       <div className="flex w-full items-center justify-between gap-1.5 lg:contents">
-        {/* Brand Wordmark */}
+        {/* Brand Wordmark & Return to Dashboard */}
         <div className="flex min-w-0 shrink items-center gap-1.5 sm:gap-2 lg:order-1 lg:shrink-0">
+          {onBackToDashboard && (
+            <button
+              type="button"
+              data-testid="back-to-dashboard-btn"
+              onClick={onBackToDashboard}
+              title="Kembali ke Dashboard TY MUSIC STUDIO"
+              aria-label="Kembali ke Dashboard"
+              className="inline-flex h-7.5 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-md border border-zinc-800 bg-zinc-900 px-1.5 text-[11px] font-medium text-zinc-300 transition-colors hover:border-amber-500/50 hover:text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 sm:h-8.5 sm:px-2.5"
+            >
+              <LayoutGrid className="h-3.5 w-3.5 text-amber-400" />
+              <span className="hidden xl:inline">Dashboard</span>
+            </button>
+          )}
           <div className="flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-amber-500/40 bg-white shadow-sm sm:h-8 sm:w-8">
             <img
               src={DEFAULT_LOGO_URL}
-              alt="TY"
+              alt="TY MUSIC STUDIO"
               className="h-full w-full object-contain p-0.5"
             />
           </div>
           <div className="flex min-w-0 items-center gap-2">
             <h1 className="truncate whitespace-nowrap text-[13px] font-semibold tracking-wide text-zinc-100 sm:text-base">
-              TY Visualizer Studio
+              TY MUSIC STUDIO
             </h1>
             <span
               data-testid="autosave-status"

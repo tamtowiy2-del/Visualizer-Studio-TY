@@ -1,5 +1,5 @@
 /**
- * Offline Auto Highlight detector for TY Visualizer Studio.
+ * Offline Auto Highlight detector for TY MUSIC STUDIO.
  * Uses a lightweight O(N) RMS + bass-emphasis + punch energy envelope (no FFT allocation)
  * and O(F) prefix-sum sliding windows to suggest the strongest 15s / 30s / 60s segments.
  */

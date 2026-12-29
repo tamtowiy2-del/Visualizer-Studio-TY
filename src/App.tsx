@@ -18,6 +18,47 @@ import { OfflineIndicator } from "./components/OfflineIndicator";
 import { OpeningAnimation } from "./components/OpeningAnimation";
 import { PreviewStage } from "./components/PreviewStage";
 import { TopBar } from "./components/TopBar";
+import { ContentPackagePage } from "./components/studio/ContentPackagePage";
+import { DashboardPage } from "./components/studio/DashboardPage";
+import { HelpPage } from "./components/studio/HelpPage";
+import { MediaLibraryPage } from "./components/studio/MediaLibraryPage";
+import { ProjectsPage } from "./components/studio/ProjectsPage";
+import { SettingsPage } from "./components/studio/SettingsPage";
+import { StudioShell } from "./components/studio/StudioShell";
+import { AiContentGeneratorPage } from "./components/studio/AiContentGeneratorPage";
+import { EmotionalContentCreatorPage } from "./components/studio/EmotionalContentCreatorPage";
+import type {
+  AiContentResult,
+  AiHandoffPayload,
+  AiSavedDraft,
+  CachedEmotionalRender,
+  EmotionalMode,
+  EmotionalProjectState,
+} from "./types/phase2";
+import {
+  deleteAiDraft,
+  deleteEmotionalProject,
+  listAiDrafts,
+  listEmotionalProjects,
+  loadActiveEmotionalState,
+} from "./utils/phase2Storage";
+import {
+  deleteExportHistoryItem,
+  deleteProjectMetaExtension,
+  listExportHistory,
+  listProjectMetaExtensions,
+  recordExportHistory,
+  saveProjectMetaExtension,
+  type ExportHistoryRecord,
+  type ProjectMetaExtension,
+} from "./utils/phase3Storage";
+import { buildActiveProjectManifest } from "./utils/studioProjectFoundation";
+import {
+  buildDocumentTitle,
+  parseRouteFromHash,
+  routeToHash,
+  type StudioRouteId,
+} from "./utils/studioRoutes";
 import {
   BG_PRESETS,
   DEFAULT_LOGO_URL,
@@ -25,6 +66,16 @@ import {
   QUICK_PRESETS,
 } from "./constants/presets";
 import { resolveSyncedBgPreset, shouldPreserveCustomBgOnPreset } from "./utils/bgGuard";
+import {
+  cloneEditSnapshot,
+  computeEditSnapshotSignature,
+  createEditHistory,
+  recordEditHistory,
+  redoEditHistory,
+  undoEditHistory,
+  type EditHistory,
+  type EditSnapshot,
+} from "./utils/editHistory";
 import { applyStudioTheme, THEME_ACCENTS } from "./constants/themes";
 import { fixRecordedVideoDuration } from "./utils/videoDurationFix";
 import {
@@ -38,6 +89,7 @@ import {
   deleteBrandingPreset,
   deleteMediaBlob,
   deleteNamedLibraryProject,
+  duplicateNamedLibraryProject,
   getBrowserStorageEstimate,
   listBrandingPresets,
   listNamedLibraryProjects,
@@ -45,6 +97,7 @@ import {
   loadMediaBlob,
   loadNamedLibraryProject,
   loadProjectSnapshot,
+  renameNamedLibraryProject,
   saveBrandingPreset,
   saveMediaBlob,
   saveNamedLibraryProject,
@@ -296,17 +349,22 @@ function fileToBase64(file: File): Promise<string> {
 
 function chooseSupportedVideoFormat(): { mimeType: string; ext: "mp4" | "webm"; isNativeMp4: boolean } {
   if (typeof MediaRecorder === "undefined" || typeof MediaRecorder.isTypeSupported !== "function") {
-    return { mimeType: "", ext: "mp4", isNativeMp4: false };
+    return { mimeType: "", ext: "webm", isNativeMp4: false };
   }
+  const safeCheck = (mime: string) => {
+    try {
+      return MediaRecorder.isTypeSupported(mime);
+    } catch {
+      return false;
+    }
+  };
   const mp4Candidates = [
     "video/mp4;codecs=avc1.42E01E,mp4a.40.2",
     "video/mp4;codecs=avc1,mp4a.40.2",
     "video/mp4;codecs=h264,aac",
-    "video/mp4;codecs=avc1.42E01E",
-    "video/mp4",
   ];
   for (const mime of mp4Candidates) {
-    if (MediaRecorder.isTypeSupported(mime)) {
+    if (safeCheck(mime)) {
       return { mimeType: mime, ext: "mp4", isNativeMp4: true };
     }
   }
@@ -316,7 +374,7 @@ function chooseSupportedVideoFormat(): { mimeType: string; ext: "mp4" | "webm"; 
     "video/webm",
   ];
   for (const mime of webmCandidates) {
-    if (MediaRecorder.isTypeSupported(mime)) {
+    if (safeCheck(mime)) {
       return { mimeType: mime, ext: "webm", isNativeMp4: false };
     }
   }
@@ -363,7 +421,14 @@ export default function App() {
   const { authReady, profileReady, user } = useFirebaseAuth();
   const cloudUid = user?.uid ?? null;
   const [state, setState] = useState<StudioState>(() => loadSavedState());
+  const [activeRoute, setActiveRoute] = useState<StudioRouteId>(() => {
+    if (typeof window === "undefined") return "dashboard";
+    if (window.location.hash) return parseRouteFromHash(window.location.hash);
+    if (window.location.search.includes("autostart=1")) return "visualizer";
+    return "dashboard";
+  });
   const [activeTab, setActiveTab] = useState<SidebarTab>("visual");
+  const [pendingAiHandoff, setPendingAiHandoff] = useState<AiHandoffPayload | null>(null);
 
   // Media names & state
   const [audioFile, setAudioFile] = useState<File | null>(null);
@@ -478,6 +543,20 @@ export default function App() {
   const [cloudSyncError, setCloudSyncError] = useState<string | null>(null);
   const [initialCloudSessionReady, setInitialCloudSessionReady] = useState<boolean>(false);
 
+  // Phase 3 shared studio state (non-destructive, additive)
+  const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
+  const [projectMetaMap, setProjectMetaMap] = useState<Record<string, ProjectMetaExtension>>({});
+  const [exportHistory, setExportHistory] = useState<ExportHistoryRecord[]>([]);
+  const [exportStatusLabel, setExportStatusLabel] = useState<string | null>(null);
+  const [emotionalRenders, setEmotionalRenders] = useState<
+    Partial<Record<EmotionalMode, CachedEmotionalRender>>
+  >({});
+  const [activeEmotionalProject, setActiveEmotionalProject] =
+    useState<EmotionalProjectState | null>(null);
+  const [emotionalProjects, setEmotionalProjects] = useState<EmotionalProjectState[]>([]);
+  const [aiResult, setAiResult] = useState<AiContentResult | null>(null);
+  const [aiDrafts, setAiDrafts] = useState<AiSavedDraft[]>([]);
+
   // Toast notice
   const [toast, setToast] = useState<string | null>(null);
 
@@ -515,6 +594,7 @@ export default function App() {
   const showOpeningRef = useRef<boolean>(showOpening);
   const lyricsRef = useRef<LyricLine[]>(lyrics);
   const isRecordingRef = useRef<boolean>(false);
+  const isFastExportingRef = useRef<boolean>(false);
   const cancelRecordingRef = useRef<boolean>(false);
   const exportSettingsRef = useRef<ExportSettings>(exportSettings);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
@@ -522,6 +602,10 @@ export default function App() {
   const recordStartRef = useRef<number>(0);
   const recordSongStartTimeRef = useRef<number>(0);
   const isCountingInRef = useRef<boolean>(false);
+  const [historyReady, setHistoryReady] = useState(false);
+  const [historyCounts, setHistoryCounts] = useState({ undo: 0, redo: 0 });
+  const historyBaselineSetRef = useRef<boolean>(false);
+  const historyRef = useRef<EditHistory<EditSnapshot> | null>(null);
 
   useEffect(() => {
     stateRef.current = state;
@@ -779,6 +863,7 @@ export default function App() {
 
     const tick = (now: number) => {
       rafId = window.requestAnimationFrame(tick);
+      if (isFastExportingRef.current) return;
       if (document.hidden && !isRecordingRef.current) return;
       if (showOpeningRef.current && renderedInitialFrame && !isRecordingRef.current) return;
       const canvas = canvasRef.current;
@@ -1211,14 +1296,34 @@ export default function App() {
     let cancelled = false;
     const hydrate = async () => {
       try {
-        const [snapshot, projects, savedBrandings, savedOpeningSound] = await Promise.all([
+        const [
+          snapshot,
+          projects,
+          savedBrandings,
+          savedOpeningSound,
+          p3Meta,
+          p3History,
+          p2EmotionalList,
+          p2ActiveEmo,
+          p2AiDrafts,
+        ] = await Promise.all([
           loadProjectSnapshot(),
           listNamedLibraryProjects(),
           listBrandingPresets(),
           loadMediaBlob("openingSound"),
+          listProjectMetaExtensions(),
+          listExportHistory(),
+          listEmotionalProjects(),
+          loadActiveEmotionalState(),
+          listAiDrafts(),
         ]);
         if (cancelled) return;
         setSavedProjects(projects);
+        setProjectMetaMap(p3Meta);
+        setExportHistory(p3History);
+        setEmotionalProjects(p2EmotionalList);
+        if (p2ActiveEmo) setActiveEmotionalProject(p2ActiveEmo);
+        setAiDrafts(p2AiDrafts);
         localBrandingPresetsRef.current = savedBrandings;
         setBrandingPresets(
           mergeBrandingPresets(savedBrandings, Array.from(cloudBrandingMapRef.current.values())),
@@ -1255,10 +1360,10 @@ export default function App() {
             );
           }
 
-          if (savedAudio) attachAudioFile(savedAudio, { keepTitle: true, silent: true });
-          if (savedBgImg) attachBgImage(savedBgImg, true, wantCustomImg);
-          if (savedBgVid) attachBgVideo(savedBgVid, true, wantCustomVid);
-          if (savedLogo) attachLogo(savedLogo, true);
+          if (savedAudio && !audioFileRef.current) attachAudioFile(savedAudio, { keepTitle: true, silent: true });
+          if (savedBgImg && !bgImageFileRef.current) attachBgImage(savedBgImg, true, wantCustomImg);
+          if (savedBgVid && !bgVideoFileRef.current) attachBgVideo(savedBgVid, true, wantCustomVid);
+          if (savedLogo && !logoFileRef.current) attachLogo(savedLogo, true);
 
           if (savedAudio || savedBgImg || savedBgVid || savedLogo) {
             showToast("Sesi & file editan sebelumnya dipulihkan otomatis");
@@ -1279,6 +1384,7 @@ export default function App() {
         // ignore hydration errors
       } finally {
         hasHydratedRef.current = true;
+        setHistoryReady(true);
       }
     };
     void hydrate();
@@ -1286,6 +1392,96 @@ export default function App() {
       cancelled = true;
     };
   }, [attachAudioFile, attachBgImage, attachBgVideo, attachLogo, showToast]);
+
+  // Track Undo / Redo edit snapshots automatically after hydration completes
+  useEffect(() => {
+    if (!historyReady) return;
+    const snapshot = cloneEditSnapshot({ state, lyrics, rawLyricsText });
+    const sig = computeEditSnapshotSignature(snapshot);
+
+    if (!historyBaselineSetRef.current || !historyRef.current) {
+      historyBaselineSetRef.current = true;
+      historyRef.current = createEditHistory(snapshot, sig, 0);
+      setHistoryCounts({ undo: 0, redo: 0 });
+      return;
+    }
+
+    if (sig === historyRef.current.lastSignature) {
+      return;
+    }
+
+    const result = recordEditHistory(historyRef.current, snapshot, {
+      nowMs: Date.now(),
+      signature: sig,
+    });
+    if (result.changed) {
+      historyRef.current = result.history;
+      setHistoryCounts({
+        undo: result.history.past.length,
+        redo: result.history.future.length,
+      });
+    }
+  }, [state, lyrics, rawLyricsText, historyReady]);
+
+  const applyRestoredSnapshot = useCallback((restored: EditSnapshot) => {
+    const cloned = cloneEditSnapshot(restored);
+    const hasLocalImg = Boolean(bgImageRef.current || bgImageFileRef.current);
+    const hasLocalVid = Boolean(bgVideoRef.current || bgVideoFileRef.current);
+    const safePreset =
+      (cloned.state.bgPreset === "custom_image" && !hasLocalImg) ||
+      (cloned.state.bgPreset === "custom_video" && !hasLocalVid)
+        ? stateRef.current.bgPreset
+        : cloned.state.bgPreset;
+    const nextState: StudioState = {
+      ...cloned.state,
+      bgPreset: safePreset,
+    };
+    if (historyRef.current) {
+      const nextSnap = { ...cloned, state: nextState };
+      historyRef.current = {
+        ...historyRef.current,
+        present: nextSnap,
+        lastSignature: computeEditSnapshotSignature(nextSnap),
+      };
+    }
+    setState(nextState);
+    setLyrics(cloned.lyrics);
+    setRawLyricsText(cloned.rawLyricsText);
+  }, []);
+
+  const handleUndo = useCallback(() => {
+    const current = historyRef.current;
+    if (!current || current.past.length === 0) return;
+    const { history: nextHistory, restored } = undoEditHistory(
+      current,
+      computeEditSnapshotSignature,
+    );
+    if (!restored) return;
+    historyRef.current = nextHistory;
+    applyRestoredSnapshot(restored);
+    setHistoryCounts({
+      undo: nextHistory.past.length,
+      redo: nextHistory.future.length,
+    });
+    showToast("Perubahan diurungkan (Undo)");
+  }, [applyRestoredSnapshot, showToast]);
+
+  const handleRedo = useCallback(() => {
+    const current = historyRef.current;
+    if (!current || current.future.length === 0) return;
+    const { history: nextHistory, restored } = redoEditHistory(
+      current,
+      computeEditSnapshotSignature,
+    );
+    if (!restored) return;
+    historyRef.current = nextHistory;
+    applyRestoredSnapshot(restored);
+    setHistoryCounts({
+      undo: nextHistory.past.length,
+      redo: nextHistory.future.length,
+    });
+    showToast("Perubahan dikembalikan (Redo)");
+  }, [applyRestoredSnapshot, showToast]);
 
   useEffect(() => {
     if (!hasHydratedRef.current) return;
@@ -1958,6 +2154,17 @@ export default function App() {
         });
         const list = await listNamedLibraryProjects();
         setSavedProjects(list);
+        setActiveProjectId(saved.id);
+        const savedMeta = await saveProjectMetaExtension({
+          projectId: saved.id,
+          status: projectMetaMap[saved.id]?.status ?? "active",
+          projectType:
+            Object.keys(emotionalRenders).length > 0 || aiResult ? "integrated" : "visualizer",
+          lastWorkspace: activeRoute === "projects" ? "visualizer" : activeRoute,
+          thumbnailDataUrl: projectMetaMap[saved.id]?.thumbnailDataUrl ?? null,
+          updatedAt: Date.now(),
+        });
+        setProjectMetaMap((prev) => ({ ...prev, [saved.id]: savedMeta }));
         void refreshProjectStorageInfo();
         if (authReady && profileReady && cloudUid) {
           void saveCloudProject(cloudUid, {
@@ -2006,6 +2213,7 @@ export default function App() {
           showToast("Proyek tidak ditemukan");
           return;
         }
+        setActiveProjectId(id);
         const wantCustomImg = loaded.summary.state?.bgPreset === "custom_image";
         const wantCustomVid = loaded.summary.state?.bgPreset === "custom_video";
         setState((prev) => ({
@@ -2078,8 +2286,15 @@ export default function App() {
   const handleDeleteNamedProject = useCallback(
     async (id: string) => {
       await deleteNamedLibraryProject(id);
+      await deleteProjectMetaExtension(id);
       const list = await listNamedLibraryProjects();
       setSavedProjects(list);
+      setProjectMetaMap((prev) => {
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      });
+      if (activeProjectId === id) setActiveProjectId(null);
       void refreshProjectStorageInfo();
       if (authReady && profileReady && cloudUid) {
         void deleteCloudProject(cloudUid, id).catch((err) => {
@@ -2088,7 +2303,113 @@ export default function App() {
       }
       showToast("Proyek dihapus dari penyimpanan browser");
     },
-    [authReady, profileReady, cloudUid, refreshProjectStorageInfo, showToast]
+    [activeProjectId, authReady, profileReady, cloudUid, refreshProjectStorageInfo, showToast]
+  );
+
+  const handleRenameNamedProject = useCallback(
+    async (id: string, newName: string) => {
+      const updated = await renameNamedLibraryProject(id, newName);
+      if (!updated) {
+        showToast("Gagal mengganti nama proyek");
+        return;
+      }
+      setSavedProjects(await listNamedLibraryProjects());
+      showToast(`Nama proyek diubah menjadi "${updated.name}"`);
+    },
+    [showToast]
+  );
+
+  const handleDuplicateNamedProject = useCallback(
+    async (id: string) => {
+      const copy = await duplicateNamedLibraryProject(id);
+      if (!copy) {
+        showToast("Gagal menduplikat proyek");
+        return;
+      }
+      const prevMeta = projectMetaMap[id];
+      const nextMeta = await saveProjectMetaExtension({
+        projectId: copy.id,
+        status: "active",
+        projectType: prevMeta?.projectType ?? "visualizer",
+        lastWorkspace: prevMeta?.lastWorkspace ?? "visualizer",
+        thumbnailDataUrl: prevMeta?.thumbnailDataUrl ?? null,
+        updatedAt: Date.now(),
+      });
+      setProjectMetaMap((prev) => ({ ...prev, [copy.id]: nextMeta }));
+      setSavedProjects(await listNamedLibraryProjects());
+      void refreshProjectStorageInfo();
+      showToast(`Proyek diduplikat: "${copy.name}" (audio dipakai ulang)`);
+    },
+    [projectMetaMap, refreshProjectStorageInfo, showToast]
+  );
+
+  const handleToggleArchiveProject = useCallback(
+    async (id: string) => {
+      const prevMeta = projectMetaMap[id];
+      const nextStatus = prevMeta?.status === "archived" ? "active" : "archived";
+      const nextMeta = await saveProjectMetaExtension({
+        projectId: id,
+        status: nextStatus,
+        projectType: prevMeta?.projectType ?? "visualizer",
+        lastWorkspace: prevMeta?.lastWorkspace ?? "visualizer",
+        thumbnailDataUrl: prevMeta?.thumbnailDataUrl ?? null,
+        archivedAt: nextStatus === "archived" ? Date.now() : null,
+        updatedAt: Date.now(),
+      });
+      setProjectMetaMap((prev) => ({ ...prev, [id]: nextMeta }));
+      showToast(
+        nextStatus === "archived"
+          ? "Proyek dipindahkan ke arsip"
+          : "Proyek dipulihkan ke daftar aktif"
+      );
+    },
+    [projectMetaMap, showToast]
+  );
+
+  const handleRecordPackageHistory = useCallback(
+    async (params: {
+      projectName: string;
+      packageRootName: string;
+      zipFilename: string;
+      fileCount: number;
+      sizeBytes: number;
+      status: "completed" | "failed" | "cancelled";
+      verifiedCrc: boolean;
+      zipBlob?: Blob | null;
+      errorMessage?: string | null;
+      categoriesIncluded?: string[];
+    }) => {
+      await recordExportHistory(params);
+      setExportHistory(await listExportHistory());
+    },
+    []
+  );
+
+  const handleDeleteExportHistory = useCallback(
+    async (id: string) => {
+      await deleteExportHistoryItem(id);
+      setExportHistory(await listExportHistory());
+      showToast("Riwayat ekspor dihapus");
+    },
+    [showToast]
+  );
+
+  const handleDeleteEmotionalProjectGlobal = useCallback(
+    async (id: string) => {
+      await deleteEmotionalProject(id);
+      setEmotionalProjects(await listEmotionalProjects());
+      showToast("Proyek emotional dihapus");
+    },
+    [showToast]
+  );
+
+  const handleDeleteAiDraftGlobal = useCallback(
+    async (id: string) => {
+      await deleteAiDraft(id);
+      setAiDrafts(await listAiDrafts());
+      showToast("Draft AI dihapus");
+    },
+    [showToast]
   );
 
   const handleOpenCloudProject = useCallback(
@@ -2369,12 +2690,46 @@ export default function App() {
     [attachAudioFile, refreshProjectStorageInfo, showToast]
   );
 
-  // Studio Keyboard Shortcuts (Space play/pause, Arrows seek, M mute, T tap-sync)
+  // Studio Keyboard Shortcuts (Ctrl+Z Undo, Ctrl+Y / Ctrl+Shift+Z Redo, Space, Arrows, M, F, T)
   useEffect(() => {
     const onKeyDown = (ev: KeyboardEvent) => {
       const target = ev.target as HTMLElement | null;
       const tag = target?.tagName?.toLowerCase();
-      if (tag === "input" || tag === "textarea" || tag === "select" || target?.isContentEditable) {
+      const inputType =
+        target instanceof HTMLInputElement ? target.type.toLowerCase() : "";
+      const isTextField =
+        tag === "textarea" ||
+        tag === "select" ||
+        Boolean(target?.isContentEditable) ||
+        (tag === "input" &&
+          !["range", "checkbox", "radio", "button", "color"].includes(inputType));
+
+      if (ev.key.toLowerCase() === "f" && !isTextField) {
+        handleToggleFullscreen();
+        return;
+      }
+
+      if (activeRoute !== "visualizer") {
+        return;
+      }
+
+      if (ev.ctrlKey || ev.metaKey) {
+        if (isTextField) return;
+        const lower = ev.key.toLowerCase();
+        if (lower === "z" && !ev.shiftKey) {
+          ev.preventDefault();
+          handleUndo();
+          return;
+        }
+        if (lower === "y" || (lower === "z" && ev.shiftKey)) {
+          ev.preventDefault();
+          handleRedo();
+          return;
+        }
+        return;
+      }
+
+      if (tag === "input" || isTextField) {
         return;
       }
       if (ev.code === "Space") {
@@ -2388,8 +2743,6 @@ export default function App() {
         handleSkip(5);
       } else if (ev.key.toLowerCase() === "m") {
         setIsMuted((m) => !m);
-      } else if (ev.key.toLowerCase() === "f") {
-        handleToggleFullscreen();
       } else if (ev.key.toLowerCase() === "t") {
         const list = lyricsRef.current;
         if (list.length === 0) return;
@@ -2402,7 +2755,16 @@ export default function App() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [handleTogglePlay, handleSkip, handleTapSyncLine, handleToggleFullscreen, showToast]);
+  }, [
+    activeRoute,
+    handleUndo,
+    handleRedo,
+    handleTogglePlay,
+    handleSkip,
+    handleTapSyncLine,
+    handleToggleFullscreen,
+    showToast,
+  ]);
 
   // AI Auto-Sync & Transcription via secure backend route
   const handleRunAiSync = useCallback(
@@ -2541,6 +2903,13 @@ export default function App() {
         }
       };
       recorder.onstop = async () => {
+        for (const t of canvasStream.getTracks()) {
+          try {
+            t.stop();
+          } catch {
+            // ignore
+          }
+        }
         const wasCanceled = cancelRecordingRef.current;
         cancelRecordingRef.current = false;
         isRecordingRef.current = false;
@@ -2566,6 +2935,15 @@ export default function App() {
         const durationMs = Math.max(wallElapsedMs, songElapsedSec * 1000);
         const blobType = format.ext === "mp4" ? "video/mp4" : "video/webm";
         const rawBlob = new Blob(recordedChunksRef.current, { type: blobType });
+        if (rawBlob.size === 0) {
+          recordedChunksRef.current = [];
+          setDownloadBlob(null);
+          setDownloadUrl(null);
+          setExportError(
+            "Rekaman menghasilkan file kosong (0 byte). Browser belum berhasil mengkodekan frame video secara real-time — coba perpanjang durasi atau gunakan browser berbasis Chrome/Edge dengan akselerasi perangkat keras.",
+          );
+          return;
+        }
         const fixedBlob = await fixRecordedVideoDuration(rawBlob, format.ext, durationMs);
         const url = registerUrl(URL.createObjectURL(fixedBlob));
         const slug = (stateRef.current.songTitle || "visualizer")
@@ -2629,6 +3007,10 @@ export default function App() {
       setIsRecording(true);
       mediaRecorderRef.current = recorder;
       recorder.start(250);
+      const videoTrack = canvasStream.getVideoTracks()[0] as
+        | (MediaStreamTrack & { requestFrame?: () => void })
+        | undefined;
+      videoTrack?.requestFrame?.();
       await engine.play();
       setIsPlaying(true);
     } catch (err) {
@@ -2661,6 +3043,7 @@ export default function App() {
       const dims = getExportDimensions(stateRef.current.aspectRatio, exportSettings.resolution);
       const abort = new AbortController();
       fastExportAbortRef.current = abort;
+      isFastExportingRef.current = true;
       isRecordingRef.current = true;
       setDownloadBlob(null);
       setRecordedDuration(0);
@@ -2758,18 +3141,17 @@ export default function App() {
           showToast("Render cepat dibatalkan");
           return;
         }
-        // Fallback smoothly to real-time MediaRecorder when WebCodecs codec/queue is unavailable
         if (err instanceof Error && err.message === "WEBCODECS_UNSUPPORTED") {
-          showToast("Beralih otomatis ke perekaman real-time...");
-          isRecordingRef.current = false;
-          setIsRecording(false);
-          setFastExportProgress(null);
-          await startRealtimeRecorder();
+          setExportError(
+            "Render Cepat gagal pada semua codec perangkat ini. Coba turunkan resolusi/30 FPS lalu klik Mulai Render Cepat lagi, atau pilih mode Real-Time secara manual."
+          );
+          showToast("Render Cepat gagal — tidak beralih otomatis ke Real-Time");
           return;
         }
         setExportError(err instanceof Error ? err.message : "Render cepat gagal.");
       } finally {
         fastExportAbortRef.current = null;
+        isFastExportingRef.current = false;
         if (mediaRecorderRef.current?.state !== "recording") {
           isRecordingRef.current = false;
           setIsRecording(false);
@@ -2841,6 +3223,7 @@ export default function App() {
     );
 
     batchCancelRef.current = false;
+    isFastExportingRef.current = true;
     isRecordingRef.current = true;
     setIsRecording(true);
     setBatchItems(initialItems);
@@ -3004,6 +3387,7 @@ export default function App() {
 
     fastExportAbortRef.current = null;
     batchCancelRef.current = false;
+    isFastExportingRef.current = false;
     isRecordingRef.current = false;
     setIsRecording(false);
     setFastExportProgress(null);
@@ -3042,6 +3426,7 @@ export default function App() {
     if (fastExportAbortRef.current) {
       fastExportAbortRef.current.abort();
       fastExportAbortRef.current = null;
+      isFastExportingRef.current = false;
       isRecordingRef.current = false;
       setIsRecording(false);
       setFastExportProgress(null);
@@ -3180,6 +3565,7 @@ export default function App() {
 
       setPackageRenderRatio(ratio);
       setPackageRenderPercent(2);
+      isFastExportingRef.current = true;
       const abort = new AbortController();
       try {
         const result = await exportVideoFastBackground({
@@ -3233,6 +3619,7 @@ export default function App() {
           err instanceof Error ? `Gagal merender ${ratio}: ${err.message}` : `Gagal merender ${ratio}`,
         );
       } finally {
+        isFastExportingRef.current = false;
         setPackageRenderRatio(null);
         setPackageRenderPercent(0);
       }
@@ -3240,23 +3627,95 @@ export default function App() {
     [exportSettings.fps, exportSettings.resolution, fastExportSupported, packageRenderRatio, showToast],
   );
 
+  const navigateTo = useCallback(
+    (route: StudioRouteId) => {
+      setActiveRoute(route);
+      if (typeof window !== "undefined") {
+        const nextHash = routeToHash(route);
+        if (window.location.hash !== nextHash) {
+          window.location.hash = nextHash;
+        }
+      }
+      if (route === "projects" || route === "settings" || route === "media-library" || route === "content-package") {
+        void refreshProjectStorageInfo();
+        void listEmotionalProjects().then(setEmotionalProjects);
+        void listAiDrafts().then(setAiDrafts);
+        void listExportHistory().then(setExportHistory);
+      }
+      if (
+        activeProjectId &&
+        (route === "visualizer" ||
+          route === "emotional" ||
+          route === "ai-generator" ||
+          route === "content-package")
+      ) {
+        const existingMeta = projectMetaMap[activeProjectId];
+        void saveProjectMetaExtension({
+          projectId: activeProjectId,
+          status: existingMeta?.status ?? "active",
+          projectType: existingMeta?.projectType ?? "visualizer",
+          lastWorkspace: route,
+          thumbnailDataUrl: existingMeta?.thumbnailDataUrl ?? null,
+          updatedAt: Date.now(),
+        }).then((nextMeta) => {
+          setProjectMetaMap((prev) => ({ ...prev, [activeProjectId]: nextMeta }));
+        });
+      }
+    },
+    [activeProjectId, projectMetaMap, refreshProjectStorageInfo],
+  );
+
+  useEffect(() => {
+    const onHashChange = () => {
+      setActiveRoute(parseRouteFromHash(window.location.hash));
+    };
+    window.addEventListener("hashchange", onHashChange);
+    return () => window.removeEventListener("hashchange", onHashChange);
+  }, []);
+
+  useEffect(() => {
+    if (typeof document !== "undefined") {
+      document.title = buildDocumentTitle(activeRoute);
+    }
+  }, [activeRoute]);
+
+  const projectManifest = useMemo(
+    () =>
+      buildActiveProjectManifest({
+        state,
+        lyrics,
+        rawLyricsText,
+        audioName: audioFile?.name ?? (audioName || null),
+        audioSizeBytes: audioFile?.size ?? 0,
+        durationSec: duration,
+        bgImageName: bgImageName || null,
+        bgVideoName: bgVideoName || null,
+        logoName: logoName || null,
+        renderedVideos,
+      }),
+    [state, lyrics, rawLyricsText, audioFile, audioName, duration, bgImageName, bgVideoName, logoName, renderedVideos],
+  );
+
   return (
     <div className="studio-app-shell flex h-[100dvh] flex-col overflow-hidden bg-[#09090b] text-zinc-100">
-      <TopBar
-        aspectRatio={state.aspectRatio}
-        isFullscreen={isFullscreen}
-        themeMode={state.themeMode}
-        themeAccent={state.themeAccent}
-        saveStatus={saveStatus}
-        lastSavedAt={lastSavedAt}
-        savedProjects={savedProjects}
-        openingSoundName={openingSoundName}
-        openingSoundEnabled={openingSoundEnabled}
-        onToggleOpeningSound={handleToggleOpeningSound}
-        onAspectRatioChange={(ratio) => updateState({ aspectRatio: ratio })}
-        onThemeModeChange={(mode) => updateState({ themeMode: mode })}
-        onThemeAccentChange={(accent) => updateState({ themeAccent: accent })}
-        onImportAudio={handleImportAudio}
+      {activeRoute === "visualizer" ? (
+        <>
+          <TopBar
+            aspectRatio={state.aspectRatio}
+            isFullscreen={isFullscreen}
+            themeMode={state.themeMode}
+            themeAccent={state.themeAccent}
+            saveStatus={saveStatus}
+            lastSavedAt={lastSavedAt}
+            savedProjects={savedProjects}
+            openingSoundName={openingSoundName}
+            openingSoundEnabled={openingSoundEnabled}
+            onToggleOpeningSound={handleToggleOpeningSound}
+            onBackToDashboard={() => navigateTo("dashboard")}
+            onAspectRatioChange={(ratio) => updateState({ aspectRatio: ratio })}
+            onThemeModeChange={(mode) => updateState({ themeMode: mode })}
+            onThemeAccentChange={(accent) => updateState({ themeAccent: accent })}
+            onImportAudio={handleImportAudio}
         onImportLyrics={handleImportLyrics}
         onImportOpeningSound={handleImportOpeningSound}
         onClearOpeningSound={handleClearOpeningSound}
@@ -3360,6 +3819,12 @@ export default function App() {
           onUpdate={updateState}
           onApplyPreset={handleApplyPreset}
           onReset={handleReset}
+          canUndo={historyCounts.undo > 0}
+          canRedo={historyCounts.redo > 0}
+          undoCount={historyCounts.undo}
+          redoCount={historyCounts.redo}
+          onUndo={handleUndo}
+          onRedo={handleRedo}
           onUploadBgImage={handleUploadBgImage}
           onUploadBgVideo={handleUploadBgVideo}
           onClearBgMedia={handleClearBgMedia}
@@ -3393,6 +3858,218 @@ export default function App() {
           onDeleteBrandingPreset={handleDeleteBrandingPreset}
         />
       </div>
+        </>
+      ) : (
+        <StudioShell
+          activeRoute={activeRoute}
+          onNavigate={navigateTo}
+          manifest={projectManifest}
+          themeMode={state.themeMode}
+          themeAccent={state.themeAccent}
+          onThemeModeChange={(mode) => updateState({ themeMode: mode })}
+          onThemeAccentChange={(accent) => updateState({ themeAccent: accent })}
+          isFullscreen={isFullscreen}
+          onToggleFullscreen={handleToggleFullscreen}
+          openingSoundEnabled={openingSoundEnabled}
+          onToggleOpeningSound={handleToggleOpeningSound}
+          savedProjectsCount={savedProjects.length}
+          saveStatus={saveStatus}
+          exportStatusLabel={exportStatusLabel}
+          savedProjects={savedProjects.map((p) => ({ id: p.id, name: p.name }))}
+          onSelectProject={(id) => {
+            void handleOpenNamedProject(id).then(() => {
+              const target = projectMetaMap[id]?.lastWorkspace ?? "visualizer";
+              navigateTo(target === "projects" ? "visualizer" : target);
+            });
+          }}
+        >
+          {activeRoute === "dashboard" && (
+            <DashboardPage
+              manifest={projectManifest}
+              savedProjects={savedProjects}
+              cloudProjects={cloudProjects}
+              onNavigate={navigateTo}
+              onOpenLocalProject={handleOpenNamedProject}
+              onOpenCloudProject={handleOpenCloudProject}
+              onQuickSaveProject={() => void handleSaveProject()}
+            />
+          )}
+
+          {activeRoute === "emotional" && (
+            <EmotionalContentCreatorPage
+              songTitle={state.songTitle}
+              artistName={state.artistName}
+              projectAudioFile={audioFile}
+              projectAudioName={audioFile?.name ?? (audioName || null)}
+              projectAudioDurationSec={duration}
+              projectBgImageEl={bgImageRef.current}
+              projectBgImageName={bgImageFileRef.current?.name ?? (bgImageName || null)}
+              projectBgVideoEl={bgVideoRef.current}
+              projectBgVideoName={bgVideoFileRef.current?.name ?? (bgVideoName || null)}
+              projectLyrics={lyrics}
+              projectRawLyrics={rawLyricsText}
+              pendingAiHandoff={pendingAiHandoff}
+              onConsumeAiHandoff={() => setPendingAiHandoff(null)}
+              onRenderCached={(render, mode) =>
+                setEmotionalRenders((prev) => ({ ...prev, [mode]: render }))
+              }
+              onProjectChange={(proj) => setActiveEmotionalProject(proj)}
+              onNavigate={navigateTo}
+              onNotify={showToast}
+            />
+          )}
+
+          {activeRoute === "ai-generator" && (
+            <AiContentGeneratorPage
+              songTitle={state.songTitle}
+              rawLyricsText={rawLyricsText}
+              projectAudioFile={audioFile}
+              projectAudioName={audioFile?.name ?? (audioName || null)}
+              projectAudioDurationSec={duration}
+              onSendToEmotionalCreator={(payload) => {
+                setPendingAiHandoff(payload);
+                navigateTo("emotional");
+              }}
+              onResultChange={setAiResult}
+              onDraftsChange={setAiDrafts}
+              onNavigate={navigateTo}
+              onNotify={showToast}
+            />
+          )}
+
+          {activeRoute === "content-package" && (
+            <ContentPackagePage
+              manifest={projectManifest}
+              state={state}
+              lyrics={lyrics}
+              rawLyricsText={rawLyricsText}
+              audioFile={audioFile}
+              bgImageFile={bgImageFileRef.current}
+              durationSec={audioFile ? activeTrimRange.duration : duration}
+              trimRange={activeTrimRange}
+              resolution={exportSettings.resolution}
+              fps={exportSettings.fps}
+              renderedVideos={renderedVideos}
+              currentRenderSignature={currentRenderSignature}
+              emotionalRenders={emotionalRenders}
+              activeEmotionalProject={activeEmotionalProject}
+              aiResult={aiResult}
+              bgImageEl={bgImageRef.current}
+              bgVideoEl={bgVideoRef.current}
+              logoImageEl={logoImageRef.current ?? defaultLogoImageRef.current}
+              presetBgImages={rendererRef.current?.getPresetImages()}
+              exportHistory={exportHistory}
+              onRecordHistory={handleRecordPackageHistory}
+              onDeleteHistoryItem={handleDeleteExportHistory}
+              onExportStatusChange={setExportStatusLabel}
+              onNavigate={navigateTo}
+              onOpenContentPackageModal={() => setPackageOpen(true)}
+              onOpenExportModal={() => {
+                setExportMinimized(false);
+                setExportOpen(true);
+              }}
+              onNotify={showToast}
+            />
+          )}
+
+          {activeRoute === "projects" && (
+            <ProjectsPage
+              manifest={projectManifest}
+              savedProjects={savedProjects}
+              cloudProjects={cloudProjects}
+              projectMetaMap={projectMetaMap}
+              emotionalProjects={emotionalProjects}
+              aiDrafts={aiDrafts}
+              state={state}
+              rawLyricsText={rawLyricsText}
+              audioName={audioFile?.name ?? (audioName || null)}
+              audioSizeBytes={audioFile?.size ?? 0}
+              bgImageName={bgImageFileRef.current?.name ?? (bgImageName || null)}
+              bgVideoName={bgVideoFileRef.current?.name ?? (bgVideoName || null)}
+              logoName={logoFileRef.current?.name ?? (logoName || null)}
+              includeAudioInProject={includeAudioInProject}
+              onToggleIncludeAudio={setIncludeAudioInProject}
+              storageQuotaBytes={storageQuotaBytes}
+              storageUsageBytes={storageUsageBytes}
+              cloudSyncStatus={cloudSyncStatus}
+              lastCloudSyncAt={lastCloudSyncAt}
+              lastCloudOrigin={lastCloudOrigin}
+              cloudSyncError={cloudSyncError}
+              onSyncCloudNow={handleSyncCloudNow}
+              onSaveNamedProject={handleSaveNamedProject}
+              onOpenLocalProject={handleOpenNamedProject}
+              onRenameLocalProject={handleRenameNamedProject}
+              onDuplicateLocalProject={handleDuplicateNamedProject}
+              onToggleArchiveProject={handleToggleArchiveProject}
+              onDeleteLocalProject={handleDeleteNamedProject}
+              onDeleteEmotionalProject={handleDeleteEmotionalProjectGlobal}
+              onDeleteAiDraft={handleDeleteAiDraftGlobal}
+              onOpenCloudProject={handleOpenCloudProject}
+              onSaveJsonProject={() => void handleSaveProject()}
+              onLoadJsonProject={(f) => void handleLoadProject(f)}
+              onNavigate={navigateTo}
+              onNotify={showToast}
+            />
+          )}
+
+          {activeRoute === "media-library" && (
+            <MediaLibraryPage
+              manifest={projectManifest}
+              savedProjects={savedProjects}
+              emotionalRendersCount={Object.keys(emotionalRenders).length}
+              aiDrafts={aiDrafts}
+              activeAudioAssetId={
+                activeProjectId
+                  ? savedProjects.find((p) => p.id === activeProjectId)?.audioAssetId ?? null
+                  : null
+              }
+              onImportAudio={handleImportAudio}
+              onUploadBgImage={handleUploadBgImage}
+              onUploadBgVideo={handleUploadBgVideo}
+              onImportLyrics={handleImportLyrics}
+              onClearBgMedia={handleClearBgMedia}
+              onNavigate={navigateTo}
+              onOpenContentPackageModal={() => setPackageOpen(true)}
+            />
+          )}
+
+          {activeRoute === "settings" && (
+            <SettingsPage
+              state={state}
+              rawLyricsText={rawLyricsText}
+              audioName={audioFile?.name ?? (audioName || null)}
+              audioSizeBytes={audioFile?.size ?? 0}
+              bgImageName={bgImageFileRef.current?.name ?? (bgImageName || null)}
+              bgVideoName={bgVideoFileRef.current?.name ?? (bgVideoName || null)}
+              logoName={logoFileRef.current?.name ?? (logoName || null)}
+              onThemeModeChange={(mode) => updateState({ themeMode: mode })}
+              onThemeAccentChange={(accent) => updateState({ themeAccent: accent })}
+              openingSoundEnabled={openingSoundEnabled}
+              openingSoundName={openingSoundName}
+              onToggleOpeningSound={handleToggleOpeningSound}
+              onImportOpeningSound={handleImportOpeningSound}
+              onClearOpeningSound={handleClearOpeningSound}
+              onReplayOpening={handleReplayOpening}
+              isFullscreen={isFullscreen}
+              onToggleFullscreen={handleToggleFullscreen}
+              storageQuotaBytes={storageQuotaBytes}
+              storageUsageBytes={storageUsageBytes}
+              onClearBrowserData={handleClearBrowserData}
+              cloudProjects={cloudProjects}
+              cloudSyncStatus={cloudSyncStatus}
+              lastCloudSyncAt={lastCloudSyncAt}
+              lastCloudOrigin={lastCloudOrigin}
+              cloudSyncError={cloudSyncError}
+              onSyncCloudNow={handleSyncCloudNow}
+              onOpenCloudProject={handleOpenCloudProject}
+              onNavigate={navigateTo}
+              onNotify={showToast}
+            />
+          )}
+
+          {activeRoute === "help" && <HelpPage />}
+        </StudioShell>
+      )}
 
       <ExportModal
         isOpen={exportOpen && !exportMinimized}
@@ -3516,6 +4193,7 @@ export default function App() {
         bgVideoEl={bgVideoRef.current}
         logoImageEl={logoImageRef.current ?? defaultLogoImageRef.current}
         presetBgImages={rendererRef.current?.getPresetImages()}
+        onRecordHistory={handleRecordPackageHistory}
         onNotify={showToast}
       />
 

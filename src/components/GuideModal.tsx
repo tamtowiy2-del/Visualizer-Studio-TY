@@ -27,7 +27,7 @@ interface GuideModalProps {
   onClose: () => void;
 }
 
-interface GuideSection {
+export interface GuideSection {
   id: string;
   title: string;
   icon: typeof BookOpen;
@@ -36,7 +36,19 @@ interface GuideSection {
   tip?: string;
 }
 
-const GUIDE_SECTIONS: GuideSection[] = [
+export const GUIDE_SECTIONS: GuideSection[] = [
+  {
+    id: "dashboard",
+    title: "Dashboard & Navigasi Workspace",
+    icon: BookOpen,
+    summary: "Pusat kontrol TY MUSIC STUDIO untuk berpindah antar workspace, proyek, media, dan pengaturan.",
+    steps: [
+      "Gunakan Dashboard utama untuk mengakses empat workspace: Music Visualizer, Emotional Content Creator, AI Content Generator, dan Content Package Manager.",
+      "Menu samping menyediakan akses cepat ke My Projects (proyek lokal & Cloud Firebase), Media Library (aset proyek aktif), Settings (tema, akun cloud, suara opening), dan Help.",
+      "Di dalam Music Visualizer, klik tombol Dashboard di pojok kiri atas untuk kembali ke pusat navigasi kapan saja tanpa menghentikan lagu atau menghapus progres edit.",
+    ],
+    tip: "Semua proyek lama dari versi sebelumnya tetap tersimpan aman dan dapat dibuka langsung dari menu My Projects.",
+  },
   {
     id: "mulai",
     title: "Mulai Cepat",
@@ -225,7 +237,7 @@ const GUIDE_SECTIONS: GuideSection[] = [
       "Tema Terang / Gelap & 14 Warna Aksen: Klik tombol Tema di bilah atas. Antarmuka sekaligus nuansa warna video dan kontras teks otomatis menyesuaikan.",
       "Reset Pengaturan Per Menu: Tombol di bagian bawah panel kanan hanya mengembalikan pengaturan tab yang sedang dibuka (mis. 'Reset Pengaturan Visual' tidak akan mengubah Teks, Lirik, Mixer, Background, maupun Trim Audio).",
       "Teks Lirik Aman Saat Reset: Mereset tab Lirik hanya mengembalikan gaya tampilan (animasi, ukuran, warna, posisi) tanpa menghapus lirik .LRC yang sudah dimuat.",
-      "Install Aplikasi (PWA): Klik tombol Install di bilah atas (atau menu browser → Install App / Tambahkan ke Layar Utama) untuk menjalankan TY Visualizer Studio layaknya aplikasi desktop/mobile.",
+      "Install Aplikasi (PWA): Klik tombol Install di bilah atas (atau menu browser → Install App / Tambahkan ke Layar Utama) untuk menjalankan TY MUSIC STUDIO layaknya aplikasi desktop/mobile.",
     ],
   },
   {
@@ -284,7 +296,7 @@ export function GuideModal({ isOpen, onClose }: GuideModalProps) {
             </div>
             <div>
               <h2 className="font-serif text-lg font-semibold leading-tight text-white">
-                Panduan Lengkap TY Visualizer Studio
+                Panduan Lengkap TY MUSIC STUDIO
               </h2>
               <p className="text-[11px] text-zinc-400">
                 Penjelasan rinci per bagian fitur — {GUIDE_SECTIONS.length} bab panduan

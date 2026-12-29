@@ -15,10 +15,10 @@ export default defineConfig(() => {
         includeAssets: [],
         manifest: {
           id: '/',
-          name: 'TY Visualizer Studio',
-          short_name: 'TY Studio',
+          name: 'TY MUSIC STUDIO',
+          short_name: 'TY Music',
           description:
-            'Studio visualisasi audio dan lirik sinematik dengan Web Audio API real-time, mode karaoke, sinkronisasi lirik AI, dan ekspor video MP4 hingga 4K.',
+            'Create Music. Tell Stories. Inspire Emotions. Platform kreatif musik dengan Music Visualizer, karaoke lirik, sinkronisasi AI, dan ekspor konten multi-format.',
           theme_color: '#09090b',
           background_color: '#09090b',
           display: 'standalone',

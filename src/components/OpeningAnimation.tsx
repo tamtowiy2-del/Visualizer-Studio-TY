@@ -151,7 +151,7 @@ export function OpeningAnimation({
   return (
     <div
       role="dialog"
-      aria-label="Opening TY Visualizer Studio"
+      aria-label="Opening TY MUSIC STUDIO"
       data-testid="opening-animation"
       className={`fixed inset-0 z-[100] flex flex-col items-center justify-center overflow-hidden bg-[#070709] text-zinc-100 transition-opacity duration-500 ${
         exiting ? "pointer-events-none opacity-0" : "opacity-100"
@@ -182,7 +182,7 @@ export function OpeningAnimation({
           >
             <img
               src={DEFAULT_LOGO_URL}
-              alt="TY Visualizer Studio"
+              alt="TY MUSIC STUDIO"
               className="h-full w-full object-contain p-2"
             />
             <div className="opening-shimmer pointer-events-none absolute inset-0" />
@@ -196,14 +196,14 @@ export function OpeningAnimation({
           ref={titleWrapRef}
           className="flex flex-col items-center text-center will-change-transform"
         >
-          <p className="text-[11px] font-semibold uppercase tracking-[0.42em] text-amber-400">
-            TY Music Studio
+          <p className="text-[11px] font-semibold uppercase tracking-[0.38em] text-amber-400">
+            Creative Music Suite
           </p>
           <h1 className="mt-1.5 font-serif text-3xl font-semibold tracking-tight text-white drop-shadow-[0_2px_18px_rgba(245,158,11,0.3)] sm:text-4xl">
-            TY Visualizer Studio
+            TY MUSIC STUDIO
           </h1>
-          <p className="mt-2 text-xs tracking-wide text-zinc-400">
-            Audio Visualizer · Karaoke Lirik · Ekspor Video HD–4K
+          <p className="mt-2 text-xs tracking-wide text-zinc-300">
+            Create Music. Tell Stories. Inspire Emotions.
           </p>
         </div>
       </div>
