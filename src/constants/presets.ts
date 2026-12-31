@@ -1444,12 +1444,16 @@ export const FONT_OPTIONS: Array<{
   label: string;
   canvasFamily: string;
 }> = [
+  // Serif & Editorial (8)
   { id: "serif", label: "Playfair Display (Serif Klasik)", canvasFamily: '"Playfair Display", Georgia, serif' },
   { id: "cinzel", label: "Cinzel (Sinematik Serif)", canvasFamily: '"Cinzel", Georgia, serif' },
   { id: "cormorant", label: "Cormorant Garamond (Editorial)", canvasFamily: '"Cormorant Garamond", Georgia, serif' },
   { id: "fraunces", label: "Fraunces (Vintage Soft Serif)", canvasFamily: '"Fraunces", Georgia, serif' },
   { id: "lora", label: "Lora (Puitis Klasik)", canvasFamily: '"Lora", Georgia, serif' },
   { id: "merriweather", label: "Merriweather (Serif Tegas)", canvasFamily: '"Merriweather", Georgia, serif' },
+  { id: "libre_baskerville", label: "Libre Baskerville (Buku Klasik)", canvasFamily: '"Libre Baskerville", Georgia, serif' },
+  { id: "source_serif", label: "Source Serif 4 (Jurnal Berita)", canvasFamily: '"Source Serif 4", Georgia, serif' },
+  // Sans-Serif Modern (18)
   { id: "sans", label: "Plus Jakarta Sans (Modern)", canvasFamily: '"Plus Jakarta Sans", ui-sans-serif, sans-serif' },
   { id: "montserrat", label: "Montserrat (Geometris)", canvasFamily: '"Montserrat", ui-sans-serif, sans-serif' },
   { id: "poppins", label: "Poppins (Bersih Pop)", canvasFamily: '"Poppins", ui-sans-serif, sans-serif' },
@@ -1457,18 +1461,44 @@ export const FONT_OPTIONS: Array<{
   { id: "inter", label: "Inter (Minimalis Tajam)", canvasFamily: '"Inter", ui-sans-serif, sans-serif' },
   { id: "space_grotesk", label: "Space Grotesk (Futuristik)", canvasFamily: '"Space Grotesk", ui-sans-serif, sans-serif' },
   { id: "syne", label: "Syne (Artistik Modern)", canvasFamily: '"Syne", ui-sans-serif, sans-serif' },
+  { id: "roboto", label: "Roboto (Berita & Netral)", canvasFamily: '"Roboto", ui-sans-serif, sans-serif' },
+  { id: "lato", label: "Lato (Bersahabat Jelas)", canvasFamily: '"Lato", ui-sans-serif, sans-serif' },
+  { id: "dm_sans", label: "DM Sans (Digital Bersih)", canvasFamily: '"DM Sans", ui-sans-serif, sans-serif' },
+  { id: "ibm_plex_sans", label: "IBM Plex Sans (Korporat/News)", canvasFamily: '"IBM Plex Sans", ui-sans-serif, sans-serif' },
+  { id: "work_sans", label: "Work Sans (Headline Bersih)", canvasFamily: '"Work Sans", ui-sans-serif, sans-serif' },
+  { id: "rubik", label: "Rubik (Bulat Modern)", canvasFamily: '"Rubik", ui-sans-serif, sans-serif' },
+  { id: "nunito", label: "Nunito (Lembut Hangat)", canvasFamily: '"Nunito", ui-sans-serif, sans-serif' },
+  { id: "quicksand", label: "Quicksand (Ramah & Ringan)", canvasFamily: '"Quicksand", ui-sans-serif, sans-serif' },
+  { id: "comfortaa", label: "Comfortaa (Santai Bulat)", canvasFamily: '"Comfortaa", ui-sans-serif, sans-serif' },
+  { id: "josefin_sans", label: "Josefin Sans (Vintage Elegan)", canvasFamily: '"Josefin Sans", ui-sans-serif, sans-serif' },
+  { id: "kanit", label: "Kanit (Sport & Tekno)", canvasFamily: '"Kanit", ui-sans-serif, sans-serif' },
+  // Script & Handwritten (12)
   { id: "handwritten", label: "Caveat (Handwritten)", canvasFamily: '"Caveat", cursive' },
   { id: "dancing", label: "Dancing Script (Kaligrafi)", canvasFamily: '"Dancing Script", cursive' },
   { id: "satisfy", label: "Satisfy (Tanda Tangan)", canvasFamily: '"Satisfy", cursive' },
   { id: "great_vibes", label: "Great Vibes (Klasik Mewah)", canvasFamily: '"Great Vibes", cursive' },
   { id: "pacifico", label: "Pacifico (Retro Santai)", canvasFamily: '"Pacifico", cursive' },
   { id: "permanent_marker", label: "Permanent Marker (Street)", canvasFamily: '"Permanent Marker", cursive' },
+  { id: "alex_brush", label: "Alex Brush (Kuas Romantis)", canvasFamily: '"Alex Brush", cursive' },
+  { id: "sacramento", label: "Sacramento (Monoline Tipis)", canvasFamily: '"Sacramento", cursive' },
+  { id: "yellowtail", label: "Yellowtail (Retro Brush)", canvasFamily: '"Yellowtail", cursive' },
+  { id: "lobster", label: "Lobster (Script Tebal)", canvasFamily: '"Lobster", cursive' },
+  { id: "indie_flower", label: "Indie Flower (Buku Harian)", canvasFamily: '"Indie Flower", cursive' },
+  { id: "shadows_into_light", label: "Shadows Into Light (Catatan)", canvasFamily: '"Shadows Into Light", cursive' },
+  // Display, News & Condensed (10)
   { id: "display", label: "Oswald (Bold Display)", canvasFamily: '"Oswald", sans-serif' },
   { id: "bebas", label: "Bebas Neue (Poster Tinggi)", canvasFamily: '"Bebas Neue", sans-serif' },
   { id: "abril", label: "Abril Fatface (Dramatis)", canvasFamily: '"Abril Fatface", Georgia, serif' },
   { id: "bungee", label: "Bungee (Blok Tebal)", canvasFamily: '"Bungee", sans-serif' },
   { id: "righteous", label: "Righteous (Retro Neon)", canvasFamily: '"Righteous", sans-serif' },
+  { id: "anton", label: "Anton (Breaking News/Impact)", canvasFamily: '"Anton", Impact, sans-serif' },
+  { id: "archivo_black", label: "Archivo Black (Judul Ekstra Tebal)", canvasFamily: '"Archivo Black", sans-serif' },
+  { id: "barlow_condensed", label: "Barlow Condensed (Ticker Berita)", canvasFamily: '"Barlow Condensed", sans-serif' },
+  { id: "teko", label: "Teko (Tinggi Sport/Esports)", canvasFamily: '"Teko", sans-serif' },
+  { id: "orbitron", label: "Orbitron (Sci-Fi Futuristik)", canvasFamily: '"Orbitron", sans-serif' },
+  // Monospace (2)
   { id: "jetbrains_mono", label: "JetBrains Mono (Digital)", canvasFamily: '"JetBrains Mono", monospace' },
+  { id: "fira_code", label: "Fira Code (Terminal/Tech)", canvasFamily: '"Fira Code", monospace' },
 ];
 
 export const FFT_SIZES = [64, 128, 256, 512, 1024, 2048] as const;

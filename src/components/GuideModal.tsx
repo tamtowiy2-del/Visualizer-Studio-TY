@@ -201,7 +201,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
     steps: [
       "Tombol Musik Opening di Pojok Kanan Atas: Klik ikon speaker di ujung kanan bilah atas untuk Menghidupkan (ON) atau Mematikan (OFF) suara opening secara permanen. Status ini tersimpan otomatis meski halaman dimuat ulang atau aplikasi ditutup.",
       "Saat Musik Opening disetel OFF, animasi intro tetap tampil mulus tanpa suara. Saat disetel ON, jingle gitar pembuka (atau audio kustom Anda) aktif otomatis saat browser mengizinkan.",
-      "Mode Layar Penuh (Fullscreen): Aplikasi mendukung Fullscreen API standar serta vendor prefix (Safari/macOS/iPadOS/Android WebView). Jika browser memblokir fullscreen otomatis (misalnya dalam iframe), klik tombol Masuk Layar Penuh atau gunakan pintasan keyboard F.",
+      "Mode Layar Penuh Wajib (Fullscreen): Aplikasi otomatis mengaktifkan fullscreen saat dibuka dan hanya dapat diakses dalam mode layar penuh di semua halaman. Jika browser memblokir aktivasi otomatis, sentuh layar, klik tombol Aktifkan Layar Penuh, atau tekan F11 / F.",
     ],
   },
   {
@@ -249,7 +249,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
       "Spasi (Space): Putar / Jeda audio.",
       "Panah Kiri / Kanan: Mundur / Maju 5 detik.",
       "M: Bisukan / Aktifkan suara (Mute / Unmute).",
-      "F: Masuk / Keluar mode layar penuh (Fullscreen).",
+      "F: Mengaktifkan mode layar penuh wajib (Fullscreen).",
       "Esc: Tutup dialog aktif (Panduan, Proyek, Tema, Ekspor).",
     ],
   },

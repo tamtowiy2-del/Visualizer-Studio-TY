@@ -1,14 +1,15 @@
 import { useEffect, useState, type ReactNode } from "react";
 import {
   AudioLines,
+  Clapperboard,
   FolderArchive,
   FolderOpen,
   Heart,
   HelpCircle,
   LayoutGrid,
+  LayoutTemplate,
   Maximize2,
   Menu,
-  Minimize2,
   Package,
   Settings,
   Sparkles,
@@ -52,10 +53,12 @@ interface StudioShellProps {
 const ROUTE_ICONS: Record<StudioRouteId, typeof LayoutGrid> = {
   dashboard: LayoutGrid,
   visualizer: AudioLines,
+  "video-editor": Clapperboard,
   emotional: Heart,
   "ai-generator": Sparkles,
   "content-package": Package,
   projects: FolderArchive,
+  templates: LayoutTemplate,
   "media-library": FolderOpen,
   settings: Settings,
   help: HelpCircle,
@@ -368,13 +371,13 @@ export function StudioShell({
 
             <button
               type="button"
-              title={isFullscreen ? "Keluar Layar Penuh (F)" : "Layar Penuh (F)"}
-              aria-label={isFullscreen ? "Keluar layar penuh" : "Aktifkan layar penuh"}
+              title={isFullscreen ? "Mode Layar Penuh Wajib Aktif" : "Aktifkan Layar Penuh (F)"}
+              aria-label={isFullscreen ? "Mode layar penuh wajib aktif" : "Aktifkan layar penuh"}
               onClick={onToggleFullscreen}
               className="flex h-7.5 w-7.5 items-center justify-center rounded-md border border-zinc-800 bg-zinc-900 text-zinc-300 transition-colors hover:border-zinc-600 hover:text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 sm:h-8.5 sm:w-8.5"
             >
               {isFullscreen ? (
-                <Minimize2 className="h-3.5 w-3.5" />
+                <Maximize2 className="h-3.5 w-3.5 text-amber-400" />
               ) : (
                 <Maximize2 className="h-3.5 w-3.5" />
               )}

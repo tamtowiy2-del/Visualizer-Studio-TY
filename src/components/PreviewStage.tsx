@@ -1,4 +1,4 @@
-import { type DragEvent, type RefObject, useState } from "react";
+import { type DragEvent, type RefObject, useRef, useState } from "react";
 import {
   Camera,
   Music2,
@@ -102,6 +102,9 @@ export function PreviewStage({
   onDismissMissingAudio,
 }: PreviewStageProps) {
   const [isDragging, setIsDragging] = useState(false);
+  const [scrubDraft, setScrubDraft] = useState<number | null>(null);
+  const seekRafRef = useRef<number>(0);
+  const pendingSeekRef = useRef<number | null>(null);
 
   const trimRange = resolveTrimRange(
     { trimEnabled, trimStart, trimEnd, trimFadeInSec, trimFadeOutSec },
@@ -228,7 +231,7 @@ export function PreviewStage({
               data-testid="time-current"
               className="w-10 shrink-0 text-right font-mono-num text-[11px] text-zinc-300 sm:w-11"
             >
-              {formatTime(currentTime)}
+              {formatTime(scrubDraft ?? currentTime)}
             </span>
             <div className="relative flex flex-1 items-center">
               {hasVisibleTrimBar && (
@@ -248,8 +251,40 @@ export function PreviewStage({
                 min={0}
                 max={Math.max(1, duration)}
                 step={0.1}
-                value={Math.min(currentTime, Math.max(1, duration))}
-                onChange={(e) => onSeek(Number(e.target.value))}
+                value={Math.min(scrubDraft ?? currentTime, Math.max(1, duration))}
+                onChange={(e) => {
+                  const val = Number(e.target.value);
+                  setScrubDraft(val);
+                  pendingSeekRef.current = val;
+                  if (!seekRafRef.current) {
+                    seekRafRef.current = requestAnimationFrame(() => {
+                      seekRafRef.current = 0;
+                      if (pendingSeekRef.current !== null) {
+                        onSeek(pendingSeekRef.current);
+                        pendingSeekRef.current = null;
+                      }
+                    });
+                  }
+                }}
+                onPointerUp={() => {
+                  if (seekRafRef.current) {
+                    cancelAnimationFrame(seekRafRef.current);
+                    seekRafRef.current = 0;
+                  }
+                  if (pendingSeekRef.current !== null) {
+                    onSeek(pendingSeekRef.current);
+                    pendingSeekRef.current = null;
+                  }
+                  setScrubDraft(null);
+                }}
+                onPointerCancel={() => {
+                  if (seekRafRef.current) {
+                    cancelAnimationFrame(seekRafRef.current);
+                    seekRafRef.current = 0;
+                  }
+                  pendingSeekRef.current = null;
+                  setScrubDraft(null);
+                }}
                 className="studio-slider relative z-10 flex-1 disabled:opacity-40"
               />
             </div>

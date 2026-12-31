@@ -153,7 +153,7 @@ export function OpeningAnimation({
       role="dialog"
       aria-label="Opening TY MUSIC STUDIO"
       data-testid="opening-animation"
-      className={`fixed inset-0 z-[100] flex flex-col items-center justify-center overflow-hidden bg-[#070709] text-zinc-100 transition-opacity duration-500 ${
+      className={`fixed inset-0 z-[210] flex flex-col items-center justify-center overflow-hidden bg-[#070709] text-zinc-100 transition-opacity duration-500 ${
         exiting ? "pointer-events-none opacity-0" : "opacity-100"
       }`}
     >

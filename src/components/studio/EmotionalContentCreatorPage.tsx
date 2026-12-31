@@ -164,6 +164,7 @@ export function EmotionalContentCreatorPage({
 
   // Media element cache (preset images + uploaded images/videos)
   const mediaCacheRef = useRef<Map<string, DrawableMedia>>(new Map());
+  const loadingMediaKeysRef = useRef<Set<string>>(new Set());
   const objectUrlsRef = useRef<string[]>([]);
   const [mediaVersion, setMediaVersion] = useState(0);
   const autoSyncedOnceRef = useRef(false);
@@ -365,31 +366,35 @@ export function EmotionalContentCreatorPage({
   const ensureUploadedMediaLoaded = useCallback((ref: EmotionalMediaRef | null | undefined) => {
     if (!ref || ref.source !== "upload" || !ref.storedKey) return;
     const key = ref.storedKey;
-    if (mediaCacheRef.current.has(key)) return;
-    // Mark loading sentinel with blank key to avoid duplicate reads
-    void loadPhase2MediaBlob(key).then((file) => {
-      if (!file) return;
-      const url = URL.createObjectURL(file);
-      objectUrlsRef.current.push(url);
-      if (ref.kind === "video") {
-        const video = document.createElement("video");
-        video.muted = true;
-        video.loop = true;
-        video.playsInline = true;
-        video.onloadeddata = () => {
-          mediaCacheRef.current.set(key, video);
-          setMediaVersion((v) => v + 1);
-        };
-        video.src = url;
-      } else {
-        const img = new Image();
-        img.onload = () => {
-          mediaCacheRef.current.set(key, img);
-          setMediaVersion((v) => v + 1);
-        };
-        img.src = url;
-      }
-    });
+    if (mediaCacheRef.current.has(key) || loadingMediaKeysRef.current.has(key)) return;
+    loadingMediaKeysRef.current.add(key);
+    void loadPhase2MediaBlob(key)
+      .then((file) => {
+        if (!file) return;
+        const url = URL.createObjectURL(file);
+        objectUrlsRef.current.push(url);
+        if (ref.kind === "video") {
+          const video = document.createElement("video");
+          video.muted = true;
+          video.loop = true;
+          video.playsInline = true;
+          video.onloadeddata = () => {
+            mediaCacheRef.current.set(key, video);
+            setMediaVersion((v) => v + 1);
+          };
+          video.src = url;
+        } else {
+          const img = new Image();
+          img.onload = () => {
+            mediaCacheRef.current.set(key, img);
+            setMediaVersion((v) => v + 1);
+          };
+          img.src = url;
+        }
+      })
+      .catch(() => {
+        loadingMediaKeysRef.current.delete(key);
+      });
   }, []);
 
   useEffect(() => {

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { ChevronDown, ChevronUp, Loader2, Play, RotateCcw, Scissors, Sparkles } from "lucide-react";
 import {
   applyQuickClipLength,
@@ -65,22 +65,49 @@ export function AudioTrimPanel({
   onPreviewHighlight,
 }: AudioTrimPanelProps) {
   const [expanded, setExpanded] = useState(false);
+  const [draftTrim, setDraftTrim] = useState<{ start: number; end: number } | null>(null);
+  const trimRafRef = useRef<number>(0);
+  const pendingTrimRef = useRef<{ start: number; end: number } | null>(null);
 
   const safeDuration = Math.max(0, duration);
   const range = resolveTrimRange(
     { trimEnabled, trimStart, trimEnd, trimFadeInSec, trimFadeOutSec },
     safeDuration,
   );
-  const sliderStart = clampTrimStart(
-    trimStart,
-    trimEnd > 0 ? trimEnd : safeDuration,
-    safeDuration,
-  );
-  const sliderEnd = clampTrimEnd(
-    trimEnd > 0 ? trimEnd : safeDuration,
-    sliderStart,
-    safeDuration,
-  );
+  const baseStart = draftTrim ? draftTrim.start : trimStart;
+  const baseEnd = draftTrim ? draftTrim.end : trimEnd > 0 ? trimEnd : safeDuration;
+  const sliderStart = clampTrimStart(baseStart, baseEnd, safeDuration);
+  const sliderEnd = clampTrimEnd(baseEnd, sliderStart, safeDuration);
+
+  const scheduleTrim = (start: number, end: number) => {
+    const s = Number(start.toFixed(2));
+    const e = Number(end.toFixed(2));
+    setDraftTrim({ start: s, end: e });
+    pendingTrimRef.current = { start: s, end: e };
+    if (!trimRafRef.current) {
+      trimRafRef.current = requestAnimationFrame(() => {
+        trimRafRef.current = 0;
+        const p = pendingTrimRef.current;
+        if (p) {
+          onUpdateTrim({ trimEnabled: true, trimStart: p.start, trimEnd: p.end });
+          pendingTrimRef.current = null;
+        }
+      });
+    }
+  };
+
+  const flushTrim = () => {
+    if (trimRafRef.current) {
+      cancelAnimationFrame(trimRafRef.current);
+      trimRafRef.current = 0;
+    }
+    const p = pendingTrimRef.current;
+    if (p) {
+      onUpdateTrim({ trimEnabled: true, trimStart: p.start, trimEnd: p.end });
+      pendingTrimRef.current = null;
+    }
+    setDraftTrim(null);
+  };
   const startPct = safeDuration > 0 ? (sliderStart / safeDuration) * 100 : 0;
   const endPct = safeDuration > 0 ? (sliderEnd / safeDuration) * 100 : 100;
   const playheadPct =
@@ -260,14 +287,13 @@ export function AudioTrimPanel({
                 step={0.1}
                 value={sliderStart}
                 onChange={(e) =>
-                  onUpdateTrim({
-                    trimEnabled: true,
-                    trimStart: Number(
-                      clampTrimStart(Number(e.target.value), sliderEnd, safeDuration).toFixed(2),
-                    ),
-                    trimEnd: Number(sliderEnd.toFixed(2)),
-                  })
+                  scheduleTrim(
+                    clampTrimStart(Number(e.target.value), sliderEnd, safeDuration),
+                    sliderEnd,
+                  )
                 }
+                onPointerUp={flushTrim}
+                onPointerCancel={flushTrim}
                 className="studio-slider"
               />
               <div className="flex flex-wrap items-center gap-1">
@@ -340,14 +366,13 @@ export function AudioTrimPanel({
                 step={0.1}
                 value={sliderEnd}
                 onChange={(e) =>
-                  onUpdateTrim({
-                    trimEnabled: true,
-                    trimStart: Number(sliderStart.toFixed(2)),
-                    trimEnd: Number(
-                      clampTrimEnd(Number(e.target.value), sliderStart, safeDuration).toFixed(2),
-                    ),
-                  })
+                  scheduleTrim(
+                    sliderStart,
+                    clampTrimEnd(Number(e.target.value), sliderStart, safeDuration),
+                  )
                 }
+                onPointerUp={flushTrim}
+                onPointerCancel={flushTrim}
                 className="studio-slider"
               />
               <div className="flex flex-wrap items-center gap-1">

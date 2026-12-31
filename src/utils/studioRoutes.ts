@@ -5,16 +5,19 @@ export const BRAND_TAGLINE = "Create Music. Tell Stories. Inspire Emotions.";
 export type StudioRouteId =
   | "dashboard"
   | "visualizer"
+  | "video-editor"
   | "emotional"
   | "ai-generator"
   | "content-package"
   | "projects"
+  | "templates"
   | "media-library"
   | "settings"
   | "help";
 
 export type WorkspaceRouteId =
   | "visualizer"
+  | "video-editor"
   | "emotional"
   | "ai-generator"
   | "content-package";
@@ -47,6 +50,16 @@ export const STUDIO_ROUTES: Record<StudioRouteId, RouteMeta> = {
     section: "workspace",
     description:
       "Studio visualisasi audio, spektrum reaktif, lirik karaoke, trim audio, dan ekspor MP4 hingga 4K.",
+    phase: 1,
+  },
+  "video-editor": {
+    id: "video-editor",
+    label: "Video Editor Mode",
+    shortLabel: "Video Editor",
+    hash: "#/video-editor",
+    section: "workspace",
+    description:
+      "Editor video multi-track profesional dengan media library, transform, efek, transisi, dan timeline presisi frame.",
     phase: 1,
   },
   emotional: {
@@ -88,6 +101,15 @@ export const STUDIO_ROUTES: Record<StudioRouteId, RouteMeta> = {
     description: "Kelola proyek lokal browser, proyek sinkronisasi Cloud Firebase, dan file .JSON.",
     phase: 1,
   },
+  templates: {
+    id: "templates",
+    label: "Template Library",
+    shortLabel: "Templates",
+    hash: "#/templates",
+    section: "library",
+    description: "Jelajahi katalog template video, 10 kategori utama, 7 kategori elemen editing, favorit, dan template saya.",
+    phase: 1,
+  },
   "media-library": {
     id: "media-library",
     label: "Media Library",
@@ -119,6 +141,7 @@ export const STUDIO_ROUTES: Record<StudioRouteId, RouteMeta> = {
 
 export const WORKSPACE_ORDER: WorkspaceRouteId[] = [
   "visualizer",
+  "video-editor",
   "emotional",
   "ai-generator",
   "content-package",
@@ -126,6 +149,7 @@ export const WORKSPACE_ORDER: WorkspaceRouteId[] = [
 
 export const LIBRARY_MENU_ORDER: StudioRouteId[] = [
   "projects",
+  "templates",
   "media-library",
   "settings",
   "help",
@@ -147,9 +171,11 @@ export function parseRouteFromHash(hash: string): StudioRouteId {
   if (cleaned === "package" || cleaned === "packages" || cleaned === "content-package-manager") {
     return "content-package";
   }
+  if (cleaned === "editor" || cleaned === "videoeditor") return "video-editor";
   if (cleaned === "ai" || cleaned === "ai-content") return "ai-generator";
   if (cleaned === "emotional-content") return "emotional";
   if (cleaned === "media") return "media-library";
+  if (cleaned === "template" || cleaned === "template-library") return "templates";
   if (cleaned === "guide") return "help";
   if (isStudioRouteId(cleaned)) return cleaned;
   return "dashboard";

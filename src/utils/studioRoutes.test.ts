@@ -23,10 +23,16 @@ describe("studioRoutes", () => {
     assert.equal(parseRouteFromHash("#/"), "dashboard");
     assert.equal(parseRouteFromHash("#/dashboard"), "dashboard");
     assert.equal(parseRouteFromHash("#/visualizer"), "visualizer");
+    assert.equal(parseRouteFromHash("#/video-editor"), "video-editor");
+    assert.equal(parseRouteFromHash("#/editor"), "video-editor");
+    assert.equal(parseRouteFromHash("#/videoeditor"), "video-editor");
     assert.equal(parseRouteFromHash("#/emotional"), "emotional");
     assert.equal(parseRouteFromHash("#/ai-generator"), "ai-generator");
     assert.equal(parseRouteFromHash("#/content-package"), "content-package");
     assert.equal(parseRouteFromHash("#/projects"), "projects");
+    assert.equal(parseRouteFromHash("#/templates"), "templates");
+    assert.equal(parseRouteFromHash("#/template"), "templates");
+    assert.equal(parseRouteFromHash("#/template-library"), "templates");
     assert.equal(parseRouteFromHash("#/media-library"), "media-library");
     assert.equal(parseRouteFromHash("#/settings"), "settings");
     assert.equal(parseRouteFromHash("#/help"), "help");
@@ -37,15 +43,17 @@ describe("studioRoutes", () => {
     assert.equal(parseRouteFromHash("#/nonexistent-route"), "dashboard");
   });
 
-  it("defines all four workspaces and four library menu items cleanly", () => {
+  it("defines all five workspaces and four library menu items cleanly", () => {
     assert.deepEqual(WORKSPACE_ORDER, [
       "visualizer",
+      "video-editor",
       "emotional",
       "ai-generator",
       "content-package",
     ]);
     assert.deepEqual(LIBRARY_MENU_ORDER, [
       "projects",
+      "templates",
       "media-library",
       "settings",
       "help",
@@ -63,5 +71,6 @@ describe("studioRoutes", () => {
     assert.equal(buildDocumentTitle("dashboard"), "TY MUSIC STUDIO");
     assert.equal(buildDocumentTitle("visualizer"), "Music Visualizer — TY MUSIC STUDIO");
     assert.equal(buildDocumentTitle("projects"), "My Projects — TY MUSIC STUDIO");
+    assert.equal(buildDocumentTitle("templates"), "Template Library — TY MUSIC STUDIO");
   });
 });

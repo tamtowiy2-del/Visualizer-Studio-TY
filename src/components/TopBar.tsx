@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   BookOpen,
   Check,
+  Clapperboard,
   Clock,
   Download,
   FileText,
@@ -10,7 +11,6 @@ import {
   LayoutGrid,
   Loader2,
   Maximize2,
-  Minimize2,
   Music2,
   Package,
   Play,
@@ -47,6 +47,7 @@ interface TopBarProps {
   onImportAudio: (file: File) => void;
   onImportLyrics: (file: File) => void;
   onBackToDashboard?: () => void;
+  onOpenVideoEditor?: () => void;
   onImportOpeningSound: (file: File) => void;
   onClearOpeningSound: () => void;
   onReplayOpening: () => void;
@@ -103,6 +104,7 @@ export function TopBar({
   openingSoundEnabled = true,
   onToggleOpeningSound,
   onBackToDashboard,
+  onOpenVideoEditor,
   onAspectRatioChange,
   onImportAudio,
   onImportLyrics,
@@ -218,6 +220,19 @@ export function TopBar({
               <span className="hidden xl:inline">Dashboard</span>
             </button>
           )}
+          {onOpenVideoEditor && (
+            <button
+              type="button"
+              data-testid="switch-to-video-editor-btn"
+              onClick={onOpenVideoEditor}
+              title="Buka Professional Video Editor Mode"
+              aria-label="Buka Video Editor Mode"
+              className="inline-flex h-7.5 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-md border border-sky-500/40 bg-sky-950/50 px-1.5 text-[11px] font-semibold text-sky-300 transition-colors hover:bg-sky-600 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 sm:h-8.5 sm:px-2.5"
+            >
+              <Clapperboard className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Video Editor</span>
+            </button>
+          )}
           <div className="flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-amber-500/40 bg-white shadow-sm sm:h-8 sm:w-8">
             <img
               src={DEFAULT_LOGO_URL}
@@ -283,13 +298,13 @@ export function TopBar({
 
           <button
             type="button"
-            title={isFullscreen ? "Keluar Layar Penuh (F)" : "Layar Penuh (F)"}
-            aria-label={isFullscreen ? "Keluar layar penuh" : "Aktifkan layar penuh"}
+            title={isFullscreen ? "Mode Layar Penuh Wajib Aktif" : "Aktifkan Layar Penuh (F)"}
+            aria-label={isFullscreen ? "Mode layar penuh wajib aktif" : "Aktifkan layar penuh"}
             onClick={onToggleFullscreen}
             className="flex h-7.5 w-7.5 items-center justify-center rounded-md border border-zinc-800 bg-zinc-900 text-zinc-300 transition-colors hover:border-zinc-600 hover:text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 sm:h-8.5 sm:w-8.5"
           >
             {isFullscreen ? (
-              <Minimize2 className="h-3.5 w-3.5" />
+              <Maximize2 className="h-3.5 w-3.5 text-amber-400" />
             ) : (
               <Maximize2 className="h-3.5 w-3.5" />
             )}

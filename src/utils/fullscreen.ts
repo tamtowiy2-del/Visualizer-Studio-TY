@@ -1,5 +1,5 @@
 type FullscreenElement = HTMLElement & {
-  webkitRequestFullscreen?: () => Promise<void> | void;
+  webkitRequestFullscreen?: (options?: FullscreenOptions) => Promise<void> | void;
   mozRequestFullScreen?: () => Promise<void> | void;
   msRequestFullscreen?: () => Promise<void> | void;
 };
@@ -25,8 +25,13 @@ export function getFullscreenElement(): Element | null {
   );
 }
 
+export function isFullscreenDisplayMode(): boolean {
+  if (typeof window === "undefined") return false;
+  return Boolean(window.matchMedia?.("(display-mode: fullscreen)")?.matches);
+}
+
 export function isFullscreenActive(): boolean {
-  return Boolean(getFullscreenElement());
+  return Boolean(getFullscreenElement()) || isFullscreenDisplayMode();
 }
 
 export function isStandaloneDisplayMode(): boolean {
@@ -55,6 +60,8 @@ export function supportsFullscreenApi(): boolean {
  */
 export async function requestAppFullscreen(): Promise<boolean> {
   if (typeof document === "undefined") return false;
+  if (isFullscreenActive()) return true;
+
   const el = document.documentElement as FullscreenElement;
   const fn =
     el.requestFullscreen ??
@@ -67,7 +74,16 @@ export async function requestAppFullscreen(): Promise<boolean> {
   }
 
   try {
-    const result = fn.call(el);
+    let result: Promise<void> | void;
+    if (fn === el.requestFullscreen) {
+      try {
+        result = fn.call(el, { navigationUI: "hide" });
+      } catch {
+        result = fn.call(el);
+      }
+    } else {
+      result = fn.call(el);
+    }
     if (result && typeof (result as Promise<void>).then === "function") {
       await result;
     }
@@ -107,9 +123,36 @@ export function addFullscreenChangeListener(handler: () => void): () => void {
   for (const ev of events) {
     document.addEventListener(ev, handler);
   }
+
+  const mql =
+    typeof window !== "undefined"
+      ? window.matchMedia?.("(display-mode: fullscreen)")
+      : undefined;
+  if (mql) {
+    if (typeof mql.addEventListener === "function") {
+      mql.addEventListener("change", handler);
+    } else if (typeof (mql as MediaQueryList).addListener === "function") {
+      (mql as MediaQueryList).addListener(handler);
+    }
+  }
+
+  if (typeof window !== "undefined") {
+    window.addEventListener("resize", handler);
+  }
+
   return () => {
     for (const ev of events) {
       document.removeEventListener(ev, handler);
+    }
+    if (mql) {
+      if (typeof mql.removeEventListener === "function") {
+        mql.removeEventListener("change", handler);
+      } else if (typeof (mql as MediaQueryList).removeListener === "function") {
+        (mql as MediaQueryList).removeListener(handler);
+      }
+    }
+    if (typeof window !== "undefined") {
+      window.removeEventListener("resize", handler);
     }
   };
 }

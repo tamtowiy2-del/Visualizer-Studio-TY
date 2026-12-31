@@ -1,17 +1,13 @@
-import { Maximize2 } from "lucide-react";
+import { Lock, Maximize2 } from "lucide-react";
 import { DEFAULT_LOGO_URL } from "../constants/presets";
 
 interface FullscreenGateProps {
   onEnterFullscreen: () => void;
-  fallbackAllowed: boolean;
-  onContinueWithoutFullscreen: () => void;
   blockedMessage?: string | null;
 }
 
 export function FullscreenGate({
   onEnterFullscreen,
-  fallbackAllowed,
-  onContinueWithoutFullscreen,
   blockedMessage = null,
 }: FullscreenGateProps) {
   return (
@@ -20,9 +16,13 @@ export function FullscreenGate({
       aria-modal="true"
       aria-label="Mode layar penuh wajib"
       data-testid="fullscreen-gate"
-      className="fixed inset-0 z-[100] flex flex-col items-center justify-center bg-[#09090b]/96 px-6 text-center backdrop-blur-md"
+      onClick={onEnterFullscreen}
+      className="fixed inset-0 z-[200] flex flex-col items-center justify-center bg-[#09090b] px-6 text-center select-none"
     >
-      <div className="flex max-w-md flex-col items-center gap-5 rounded-2xl border border-amber-500/30 bg-[#101014] p-8 shadow-2xl shadow-black/80">
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="flex w-full max-w-md flex-col items-center gap-5 rounded-2xl border border-amber-500/35 bg-[#101014] p-7 shadow-2xl shadow-black/90 sm:p-8"
+      >
         <div className="flex h-16 w-16 items-center justify-center overflow-hidden rounded-2xl border border-amber-500/40 bg-white shadow-lg">
           <img
             src={DEFAULT_LOGO_URL}
@@ -38,15 +38,21 @@ export function FullscreenGate({
           <p className="text-[11px] font-medium text-amber-300/90">
             Create Music. Tell Stories. Inspire Emotions.
           </p>
-          <p className="text-xs leading-relaxed text-zinc-400">
-            Aplikasi ini berjalan optimal dalam mode <span className="font-medium text-amber-200">Layar Penuh (Fullscreen)</span> agar dashboard, kanvas visualizer, dan audio console tampil utuh.
+          <p className="inline-flex items-center justify-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-amber-400">
+            <Lock className="h-3.5 w-3.5" />
+            <span>Mode Layar Penuh Wajib</span>
+          </p>
+          <p className="text-xs leading-relaxed text-zinc-300">
+            Seluruh halaman aplikasi hanya dapat diakses dalam mode{" "}
+            <span className="font-semibold text-amber-200">Layar Penuh (Fullscreen)</span>.
+            Sentuh layar atau klik tombol di bawah untuk melanjutkan.
           </p>
         </div>
 
         {blockedMessage && (
           <p
             data-testid="fullscreen-blocked-msg"
-            className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] leading-snug text-amber-200"
+            className="w-full rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-[11px] leading-snug text-amber-200"
           >
             {blockedMessage}
           </p>
@@ -63,16 +69,9 @@ export function FullscreenGate({
           <span>Aktifkan Layar Penuh</span>
         </button>
 
-        {fallbackAllowed && (
-          <button
-            type="button"
-            data-testid="continue-without-fullscreen-btn"
-            onClick={onContinueWithoutFullscreen}
-            className="text-[11px] text-zinc-400 underline-offset-4 transition-colors hover:text-zinc-200 hover:underline"
-          >
-            Browser/jendela ini membatasi fullscreen — lanjutkan tanpa layar penuh
-          </button>
-        )}
+        <p className="text-[11px] leading-relaxed text-zinc-500">
+          Di komputer, Anda juga dapat menekan tombol <span className="font-mono text-zinc-300">F11</span> atau <span className="font-mono text-zinc-300">F</span> untuk mengaktifkan layar penuh.
+        </p>
       </div>
     </div>
   );

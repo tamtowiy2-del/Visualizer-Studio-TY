@@ -2,7 +2,6 @@ import { useRef, useState } from "react";
 import {
   Check,
   Maximize2,
-  Minimize2,
   Moon,
   Music2,
   Play,
@@ -257,12 +256,8 @@ export function SettingsPage({
               onClick={onToggleFullscreen}
               className="inline-flex h-9 items-center gap-2 rounded-lg border border-zinc-700 bg-zinc-900 px-3.5 text-xs font-medium text-zinc-200 hover:bg-zinc-800"
             >
-              {isFullscreen ? (
-                <Minimize2 className="h-3.5 w-3.5 text-amber-400" />
-              ) : (
-                <Maximize2 className="h-3.5 w-3.5 text-amber-400" />
-              )}
-              <span>{isFullscreen ? "Keluar Layar Penuh" : "Aktifkan Layar Penuh"}</span>
+              <Maximize2 className="h-3.5 w-3.5 text-amber-400" />
+              <span>{isFullscreen ? "Mode Layar Penuh Wajib Aktif" : "Aktifkan Layar Penuh"}</span>
             </button>
           </div>
         </section>

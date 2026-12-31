@@ -27,13 +27,49 @@ export function AudioTrimPreview({
   const auditionElRef = useRef<HTMLAudioElement | null>(null);
   const auditionUrlRef = useRef<string | null>(null);
   const rafRef = useRef<number>(0);
+  const waveScrubRef = useRef<boolean>(false);
+  const trimRafRef = useRef<number>(0);
+  const pendingTrimRef = useRef<{ start: number; end: number } | null>(null);
+  const [draftTrim, setDraftTrim] = useState<{ start: number; end: number } | null>(null);
 
   const safeDur = Math.max(0, Number.isFinite(durationSec) ? durationSec : 0);
-  const effectiveStart = Math.max(0, Math.min(Math.max(0, safeDur - 0.5), trimStartSec || 0));
+  const rawStart = draftTrim ? draftTrim.start : trimStartSec || 0;
+  const rawEnd = draftTrim ? draftTrim.end : trimEndSec;
+  const effectiveStart = Math.max(0, Math.min(Math.max(0, safeDur - 0.5), rawStart));
   const effectiveEnd =
-    trimEndSec > effectiveStart
-      ? Math.min(safeDur > 0 ? safeDur : trimEndSec, trimEndSec)
+    rawEnd > effectiveStart
+      ? Math.min(safeDur > 0 ? safeDur : rawEnd, rawEnd)
       : safeDur;
+
+  const scheduleTrimCommit = (start: number, end: number) => {
+    const s = Number(start.toFixed(1));
+    const e = Number(Math.min(safeDur, end).toFixed(1));
+    setDraftTrim({ start: s, end: e });
+    pendingTrimRef.current = { start: s, end: e };
+    if (!trimRafRef.current) {
+      trimRafRef.current = requestAnimationFrame(() => {
+        trimRafRef.current = 0;
+        const p = pendingTrimRef.current;
+        if (p) {
+          onChangeTrim(p.start, p.end);
+          pendingTrimRef.current = null;
+        }
+      });
+    }
+  };
+
+  const flushTrimCommit = () => {
+    if (trimRafRef.current) {
+      cancelAnimationFrame(trimRafRef.current);
+      trimRafRef.current = 0;
+    }
+    const p = pendingTrimRef.current;
+    if (p) {
+      onChangeTrim(p.start, p.end);
+      pendingTrimRef.current = null;
+    }
+    setDraftTrim(null);
+  };
 
   // Decode waveform peaks from the active audio file
   useEffect(() => {
@@ -210,7 +246,7 @@ export function AudioTrimPreview({
         </div>
       </div>
 
-      {/* Interactive Full-Duration Waveform */}
+      {/* Interactive Full-Duration Waveform with Smooth Pointer Scrubbing */}
       <div
         role="slider"
         tabIndex={0}
@@ -218,11 +254,24 @@ export function AudioTrimPreview({
         aria-valuemin={0}
         aria-valuemax={Math.round(safeDur)}
         aria-valuenow={Math.round(cursorSec)}
-        onClick={(e) => {
+        onPointerDown={(e) => {
+          waveScrubRef.current = true;
+          e.currentTarget.setPointerCapture?.(e.pointerId);
           const rect = e.currentTarget.getBoundingClientRect();
           handleBarSeek((e.clientX - rect.left) / Math.max(1, rect.width));
         }}
-        className="relative flex h-14 w-full cursor-pointer items-center gap-[1.5px] overflow-hidden rounded-md border border-zinc-800 bg-[#09090c] px-1 select-none"
+        onPointerMove={(e) => {
+          if (!waveScrubRef.current) return;
+          const rect = e.currentTarget.getBoundingClientRect();
+          handleBarSeek((e.clientX - rect.left) / Math.max(1, rect.width));
+        }}
+        onPointerUp={() => {
+          waveScrubRef.current = false;
+        }}
+        onPointerCancel={() => {
+          waveScrubRef.current = false;
+        }}
+        className="touch-none relative flex h-14 w-full cursor-pointer items-center gap-[1.5px] overflow-hidden rounded-md border border-zinc-800 bg-[#09090c] px-1 select-none"
       >
         {/* Active Trim Highlight Window */}
         <div
@@ -276,10 +325,12 @@ export function AudioTrimPreview({
             onChange={(e) => {
               const nextStart = Number(e.target.value);
               const nextEnd = Math.max(nextStart + 0.5, effectiveEnd);
-              onChangeTrim(Number(nextStart.toFixed(1)), Number(Math.min(safeDur, nextEnd).toFixed(1)));
+              scheduleTrimCommit(nextStart, nextEnd);
               setCursorSec(nextStart);
             }}
-            className="w-full accent-amber-500"
+            onPointerUp={flushTrimCommit}
+            onPointerCancel={flushTrimCommit}
+            className="studio-slider mt-1"
           />
         </label>
 
@@ -298,9 +349,11 @@ export function AudioTrimPreview({
             onChange={(e) => {
               const nextEnd = Number(e.target.value);
               const nextStart = Math.min(effectiveStart, Math.max(0, nextEnd - 0.5));
-              onChangeTrim(Number(nextStart.toFixed(1)), Number(nextEnd.toFixed(1)));
+              scheduleTrimCommit(nextStart, nextEnd);
             }}
-            className="w-full accent-amber-500"
+            onPointerUp={flushTrimCommit}
+            onPointerCancel={flushTrimCommit}
+            className="studio-slider mt-1"
           />
         </label>
       </div>

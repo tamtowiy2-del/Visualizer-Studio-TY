@@ -1,6 +1,7 @@
 import {
   ArrowRight,
   AudioLines,
+  Clapperboard,
   FolderOpen,
   Heart,
   Package,
@@ -60,8 +61,19 @@ const WORKSPACE_CARDS: WorkspaceCardDef[] = [
     icon: AudioLines,
   },
   {
-    id: "emotional",
+    id: "video-editor",
     index: "02",
+    title: "Video Editor Mode",
+    description:
+      "Editor video multi-track profesional dengan Media Library, Timeline presisi frame, keyframe, masking, color grading, audio mixer, export video & paket 3 format, serta manajemen proyek.",
+    statusText: "Tersedia Penuh",
+    ctaLabel: "Buka Video Editor",
+    imageUrl: STUDIO_BOKEH_BG_URL,
+    icon: Clapperboard,
+  },
+  {
+    id: "emotional",
+    index: "03",
     title: "Emotional Content Creator",
     description:
       "Rancang cerita emosional, kutipan lirik mendalam, dan konsep visual untuk membangun koneksi dengan pendengar.",
@@ -72,7 +84,7 @@ const WORKSPACE_CARDS: WorkspaceCardDef[] = [
   },
   {
     id: "ai-generator",
-    index: "03",
+    index: "04",
     title: "AI Content Generator",
     description:
       "Buat ide judul, deskripsi YouTube, caption media sosial, hook cerita, dan rekomendasi tagar dari metadata lagu.",
@@ -83,7 +95,7 @@ const WORKSPACE_CARDS: WorkspaceCardDef[] = [
   },
   {
     id: "content-package",
-    index: "04",
+    index: "05",
     title: "Content Package Manager",
     description:
       "Satukan video musik, video emotional, audio, cover art, lirik, materi promosi, dan storyboard dalam Smart Export .ZIP terverifikasi.",
@@ -241,7 +253,7 @@ export function DashboardPage({
             </p>
           </div>
           <span className="font-mono-num text-xs text-zinc-500">
-            4 ruang kerja terintegrasi
+            5 ruang kerja terintegrasi
           </span>
         </div>
 

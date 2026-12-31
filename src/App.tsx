@@ -8,9 +8,7 @@ import { FullscreenGate } from "./components/FullscreenGate";
 import { GuideModal } from "./components/GuideModal";
 import {
   addFullscreenChangeListener,
-  exitAppFullscreen,
   isFullscreenActive,
-  isStandaloneDisplayMode,
   requestAppFullscreen,
   supportsFullscreenApi,
 } from "./utils/fullscreen";
@@ -25,8 +23,11 @@ import { MediaLibraryPage } from "./components/studio/MediaLibraryPage";
 import { ProjectsPage } from "./components/studio/ProjectsPage";
 import { SettingsPage } from "./components/studio/SettingsPage";
 import { StudioShell } from "./components/studio/StudioShell";
+import { TemplateLibraryPage } from "./components/studio/TemplateLibraryPage";
 import { AiContentGeneratorPage } from "./components/studio/AiContentGeneratorPage";
 import { EmotionalContentCreatorPage } from "./components/studio/EmotionalContentCreatorPage";
+import { VideoEditorWorkspace } from "./components/studio/VideoEditorWorkspace";
+import type { PendingEditorTemplateHandoff } from "./types/templateLibrary";
 import type {
   AiContentResult,
   AiHandoffPayload,
@@ -429,6 +430,8 @@ export default function App() {
   });
   const [activeTab, setActiveTab] = useState<SidebarTab>("visual");
   const [pendingAiHandoff, setPendingAiHandoff] = useState<AiHandoffPayload | null>(null);
+  const [pendingEditorTemplate, setPendingEditorTemplate] =
+    useState<PendingEditorTemplateHandoff | null>(null);
 
   // Media names & state
   const [audioFile, setAudioFile] = useState<File | null>(null);
@@ -458,10 +461,9 @@ export default function App() {
   const [isMetroPlaying, setIsMetroPlaying] = useState<boolean>(false);
   const [activeBeat, setActiveBeat] = useState<number>(-1);
 
-  // Mandatory Fullscreen state
+  // Mandatory Fullscreen state (strict: no bypass allowed)
   const [isFullscreen, setIsFullscreen] = useState<boolean>(() => isFullscreenActive());
-  const [fsDismissed, setFsDismissed] = useState<boolean>(false);
-  const [fsFallbackAllowed, setFsFallbackAllowed] = useState<boolean>(false);
+  const isFullscreenRef = useRef<boolean>(isFullscreen);
   const [fsBlockedMessage, setFsBlockedMessage] = useState<string | null>(null);
   const [showOpening, setShowOpening] = useState<boolean>(true);
   const [openingKey, setOpeningKey] = useState<number>(0);
@@ -690,40 +692,74 @@ export default function App() {
     };
   }, []);
 
-  // Mandatory cross-browser fullscreen gate + live listener
+  // Mandatory cross-browser fullscreen enforcement + auto-entry on open & first gesture
   useEffect(() => {
-    const isStandalone = isStandaloneDisplayMode();
     const canFs = supportsFullscreenApi();
 
-    if (isStandalone) {
-      setFsFallbackAllowed(true);
-      setFsDismissed(true);
-    } else {
-      setFsFallbackAllowed(true);
-      if (!canFs) {
-        setFsBlockedMessage(
-          "Perangkat/browser ini membatasi Fullscreen API. Klik 'Lanjutkan Tanpa Fullscreen' atau gunakan mode layar penuh browser."
-        );
-      }
-    }
-
-    const activeNow = isFullscreenActive();
-    setIsFullscreen(activeNow);
-    if (activeNow) setFsDismissed(true);
-
-    const removeListener = addFullscreenChangeListener(() => {
-      const active = isFullscreenActive();
+    const syncFullscreen = (active: boolean) => {
+      isFullscreenRef.current = active;
       setIsFullscreen(active);
       if (active) {
         setFsBlockedMessage(null);
-        setFsDismissed(true);
-      } else if (!isStandalone) {
-        setFsDismissed(false);
       }
+    };
+
+    const attemptAutoFullscreen = (fromGesture: boolean) => {
+      if (isFullscreenActive()) {
+        syncFullscreen(true);
+        return;
+      }
+      if (!canFs) {
+        setFsBlockedMessage(
+          "Perangkat/browser ini tidak mendukung Fullscreen API otomatis. Gunakan browser yang mendukung layar penuh atau tekan F11 di komputer."
+        );
+        return;
+      }
+      void requestAppFullscreen().then((entered) => {
+        if (entered) {
+          syncFullscreen(true);
+        } else if (fromGesture) {
+          setFsBlockedMessage(
+            "Browser atau iframe ini membatasi layar penuh otomatis. Klik tombol 'Aktifkan Layar Penuh', tekan F11 di komputer, atau buka aplikasi langsung di tab browser."
+          );
+        }
+      });
+    };
+
+    const activeNow = isFullscreenActive();
+    syncFullscreen(activeNow);
+
+    // Attempt automatic fullscreen immediately as soon as the app opens
+    if (!activeNow) {
+      attemptAutoFullscreen(false);
+    }
+
+    const removeListener = addFullscreenChangeListener(() => {
+      syncFullscreen(isFullscreenActive());
     });
+
+    // Automatically enter fullscreen on the first user gesture anywhere on screen
+    const onFirstGesture = (ev: Event) => {
+      if (isFullscreenActive()) return;
+      const target = ev.target as HTMLElement | null;
+      if (target?.closest?.('[data-testid="enter-fullscreen-btn"]')) return;
+      attemptAutoFullscreen(true);
+    };
+    const gestureEvents: Array<keyof WindowEventMap> = [
+      "pointerdown",
+      "touchstart",
+      "click",
+      "keydown",
+    ];
+    for (const ev of gestureEvents) {
+      window.addEventListener(ev, onFirstGesture, { capture: true, passive: true });
+    }
 
     return () => {
       removeListener();
+      for (const ev of gestureEvents) {
+        window.removeEventListener(ev, onFirstGesture, { capture: true });
+      }
     };
   }, []);
 
@@ -863,7 +899,7 @@ export default function App() {
 
     const tick = (now: number) => {
       rafId = window.requestAnimationFrame(tick);
-      if (isFastExportingRef.current) return;
+      if (!isFullscreenRef.current || isFastExportingRef.current) return;
       if (document.hidden && !isRecordingRef.current) return;
       if (showOpeningRef.current && renderedInitialFrame && !isRecordingRef.current) return;
       const canvas = canvasRef.current;
@@ -1833,14 +1869,13 @@ export default function App() {
     void requestAppFullscreen().then((entered) => {
       if (entered) {
         setFsBlockedMessage(null);
+        isFullscreenRef.current = true;
         setIsFullscreen(true);
-        setFsDismissed(true);
         return;
       }
-      setFsFallbackAllowed(true);
       const msg = !canFs
-        ? "Browser/perangkat ini tidak mendukung Fullscreen API otomatis."
-        : "Mode layar penuh diblokir oleh browser atau iframe. Anda bisa mencoba lagi atau lanjut di jendela ini.";
+        ? "Browser/perangkat ini tidak mendukung Fullscreen API otomatis. Gunakan tombol F11 di komputer atau browser yang mendukung layar penuh."
+        : "Mode layar penuh diblokir oleh browser atau iframe. Klik 'Aktifkan Layar Penuh' lagi, tekan F11, atau buka aplikasi langsung di tab browser.";
       setFsBlockedMessage(msg);
       showToast(msg);
     });
@@ -1848,11 +1883,11 @@ export default function App() {
 
   const handleToggleFullscreen = useCallback(() => {
     if (isFullscreenActive()) {
-      void exitAppFullscreen();
-    } else {
-      handleEnterFullscreen();
+      showToast("Mode Layar Penuh wajib aktif untuk mengakses aplikasi.");
+      return;
     }
-  }, [handleEnterFullscreen]);
+    handleEnterFullscreen();
+  }, [handleEnterFullscreen, showToast]);
 
   const handleSkip = useCallback((delta: number) => {
     const engine = audioEngineRef.current;
@@ -2703,6 +2738,14 @@ export default function App() {
         Boolean(target?.isContentEditable) ||
         (tag === "input" &&
           !["range", "checkbox", "radio", "button", "color"].includes(inputType));
+
+      if (!isFullscreenRef.current) {
+        if (ev.key.toLowerCase() === "f" || ev.key === "Enter" || ev.key === " ") {
+          ev.preventDefault();
+          handleEnterFullscreen();
+        }
+        return;
+      }
 
       if (ev.key.toLowerCase() === "f" && !isTextField) {
         handleToggleFullscreen();
@@ -3645,6 +3688,7 @@ export default function App() {
       if (
         activeProjectId &&
         (route === "visualizer" ||
+          route === "video-editor" ||
           route === "emotional" ||
           route === "ai-generator" ||
           route === "content-package")
@@ -3664,6 +3708,22 @@ export default function App() {
     },
     [activeProjectId, projectMetaMap, refreshProjectStorageInfo],
   );
+
+  const handleConsumeAiHandoff = useCallback(() => {
+    setPendingAiHandoff(null);
+  }, []);
+
+  const handleUseLibraryTemplate = useCallback(
+    (handoff: PendingEditorTemplateHandoff) => {
+      setPendingEditorTemplate(handoff);
+      navigateTo("video-editor");
+    },
+    [navigateTo],
+  );
+
+  const handleConsumePendingEditorTemplate = useCallback(() => {
+    setPendingEditorTemplate(null);
+  }, []);
 
   useEffect(() => {
     const onHashChange = () => {
@@ -3696,9 +3756,30 @@ export default function App() {
     [state, lyrics, rawLyricsText, audioFile, audioName, duration, bgImageName, bgVideoName, logoName, renderedVideos],
   );
 
+  const isFsLocked = !isFullscreen;
+
   return (
     <div className="studio-app-shell flex h-[100dvh] flex-col overflow-hidden bg-[#09090b] text-zinc-100">
-      {activeRoute === "visualizer" ? (
+      <div
+        data-testid="app-content-guard"
+        aria-hidden={isFsLocked}
+        inert={isFsLocked}
+        className={isFsLocked ? "hidden" : "contents"}
+      >
+      {activeRoute === "video-editor" ? (
+        <VideoEditorWorkspace
+          onNavigate={navigateTo}
+          onNotify={showToast}
+          pendingTemplate={pendingEditorTemplate}
+          onConsumePendingTemplate={handleConsumePendingEditorTemplate}
+          visualizerFiles={{
+            audioFile,
+            bgImageFile: bgImageFileRef.current,
+            bgVideoFile: bgVideoFileRef.current,
+            logoFile: logoFileRef.current,
+          }}
+        />
+      ) : activeRoute === "visualizer" ? (
         <>
           <TopBar
             aspectRatio={state.aspectRatio}
@@ -3712,6 +3793,7 @@ export default function App() {
             openingSoundEnabled={openingSoundEnabled}
             onToggleOpeningSound={handleToggleOpeningSound}
             onBackToDashboard={() => navigateTo("dashboard")}
+            onOpenVideoEditor={() => navigateTo("video-editor")}
             onAspectRatioChange={(ratio) => updateState({ aspectRatio: ratio })}
             onThemeModeChange={(mode) => updateState({ themeMode: mode })}
             onThemeAccentChange={(accent) => updateState({ themeAccent: accent })}
@@ -3909,7 +3991,7 @@ export default function App() {
               projectLyrics={lyrics}
               projectRawLyrics={rawLyricsText}
               pendingAiHandoff={pendingAiHandoff}
-              onConsumeAiHandoff={() => setPendingAiHandoff(null)}
+              onConsumeAiHandoff={handleConsumeAiHandoff}
               onRenderCached={(render, mode) =>
                 setEmotionalRenders((prev) => ({ ...prev, [mode]: render }))
               }
@@ -4008,6 +4090,13 @@ export default function App() {
               onSaveJsonProject={() => void handleSaveProject()}
               onLoadJsonProject={(f) => void handleLoadProject(f)}
               onNavigate={navigateTo}
+              onNotify={showToast}
+            />
+          )}
+
+          {activeRoute === "templates" && (
+            <TemplateLibraryPage
+              onUseTemplate={handleUseLibraryTemplate}
               onNotify={showToast}
             />
           )}
@@ -4198,6 +4287,7 @@ export default function App() {
       />
 
       <GuideModal isOpen={guideOpen} onClose={() => setGuideOpen(false)} />
+      </div>
 
       {showOpening && (
         <OpeningAnimation
@@ -4208,12 +4298,10 @@ export default function App() {
         />
       )}
 
-      {!showOpening && !isFullscreen && !fsDismissed && (
+      {!showOpening && isFsLocked && (
         <FullscreenGate
           onEnterFullscreen={handleEnterFullscreen}
-          fallbackAllowed={fsFallbackAllowed}
           blockedMessage={fsBlockedMessage}
-          onContinueWithoutFullscreen={() => setFsDismissed(true)}
         />
       )}
 
